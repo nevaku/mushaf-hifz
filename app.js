@@ -2889,7 +2889,12 @@
 
   function renderPage(pageNo, skipScrollReset, skipScrollToView) {
     if (currentPage === pageNo) {
-      renderSinglePage(pageNo, skipScrollToView, skipScrollToView);
+      // Re-rendering the page the reader is ALREADY on (a word tap, a focus/kejar step, a
+      // Tajwid flip) must never yank the scroll back to the top first — the reader sees a
+      // jarring "jump up, then glide down". Reset-to-top is for arriving on a NEW page (the
+      // branch below); a same-page repaint keeps the scroll where it is and lets the
+      // re-centre at the end of renderPageContent move it, smoothly and only if needed.
+      renderSinglePage(pageNo, true, skipScrollToView);
       return;
     }
     renderSinglePage(pageNo+1, skipScrollReset, false);
@@ -3102,10 +3107,19 @@
       if (readerScroll) readerScroll.scrollTop = 0;
     }
 
-    let allrev = container.querySelectorAll(".word.revealed");
-    if (allrev.length > 0 && !skipScrollToView) {
-      let lastel = allrev[allrev.length - 1];
-      lastel.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (!skipScrollToView) {
+      // Re-centre on the word the reader is "at". In Hafalan that's the last word the reveal
+      // cursor uncovered. In Bacaan EVERY word is revealed, so that heuristic would jump to
+      // the page's LAST word no matter which one was tapped — centre the focused word
+      // (the tap target / current focus range) instead.
+      let anchor = null;
+      let focus = kegiatanMode === "bacaan" ? normalizedFocus() : null;
+      if (focus) anchor = container.querySelector('.word[data-idx="' + Math.min(focus.start, focus.end) + '"]');
+      if (!anchor) {
+        let allrev = container.querySelectorAll(".word.revealed");
+        if (allrev.length) anchor = allrev[allrev.length - 1];
+      }
+      if (anchor) anchor.scrollIntoView({ block: "center", behavior: "smooth" });
     }
     afterPageRender(); // after the scroll reset, so centering on the playing ayah wins
   }
