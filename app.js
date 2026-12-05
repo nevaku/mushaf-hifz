@@ -2888,6 +2888,12 @@
   }
 
   function renderPage(pageNo, skipScrollReset) {
+    renderSinglePage(pageNo+1, skipScrollReset);
+    renderSinglePage(pageNo-1, skipScrollReset);
+    renderSinglePage(pageNo, skipScrollReset);
+  }
+
+  function renderSinglePage(pageNo, skipScrollReset) {
     if (pageNo < 1 || pageNo > TOTAL_PAGES) return;
     currentPage = pageNo;
     var mode = viewMode;
