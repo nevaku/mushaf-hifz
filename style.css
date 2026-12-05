@@ -728,14 +728,14 @@
      background/border here (a translucent gold). */
   body.activity-bacaan .word.focus-word,
   body.activity-bacaan .aw-ar.focus-word{
-    background:#C9A64B8C !important;
+    background:#C9A64B3C !important;
     border-radius:5px;
-    box-shadow:inset 0 0 0 1px #B07D2Bcc;
+    /* box-shadow:inset 0 0 0 1px #B07D2Bcc; */
   }
   /* the ayah badge keeps its circle — just a ring, no square background */
-  body.activity-bacaan .num.focus-word{
+  /* body.activity-bacaan .num.focus-word{
     box-shadow:inset 0 0 0 2px #B07D2Bcc;
-  }
+  } */
   /* "Arab" being toggled off would leave the Per Ayat view with nothing to focus in Bacaan —
      force the Arabic back on while this activity is selected */
   body.activity-bacaan.hide-arabic .aw-ar{ display:inline; }

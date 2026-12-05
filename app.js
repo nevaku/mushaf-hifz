@@ -2654,11 +2654,11 @@
 
     document.getElementById("revealAll").addEventListener("click", function () {
       pageCursor[currentPage] = countPageWords(currentPage);
-      renderPage(currentPage, true);
+      renderPage(currentPage, true, true);
     });
     document.getElementById("hideAll").addEventListener("click", function () {
       pageCursor[currentPage] = 0;
-      renderPage(currentPage, true);
+      renderPage(currentPage, true, true);
     });
     document.getElementById("spaceBtn").addEventListener("click", function () { if (kegiatanMode === "bacaan") moveFocus(1); else moveCursor(1); });
     document.getElementById("spaceBtnL").addEventListener("click", function () { if (kegiatanMode === "bacaan") moveFocus(1); else moveCursor(1); });
@@ -2887,13 +2887,17 @@
     document.getElementById("retryPageLoad").addEventListener("click", function () { renderPage(pageNo, true); });
   }
 
-  function renderPage(pageNo, skipScrollReset) {
-    renderSinglePage(pageNo+1, skipScrollReset);
-    renderSinglePage(pageNo-1, skipScrollReset);
-    renderSinglePage(pageNo, skipScrollReset);
+  function renderPage(pageNo, skipScrollReset, skipScrollToView) {
+    if (currentPage === pageNo) {
+      renderSinglePage(pageNo, skipScrollToView, skipScrollToView);
+      return;
+    }
+    renderSinglePage(pageNo+1, skipScrollReset, false);
+    renderSinglePage(pageNo-1, skipScrollReset, false);
+    renderSinglePage(pageNo, skipScrollReset, skipScrollToView);
   }
 
-  function renderSinglePage(pageNo, skipScrollReset) {
+  function renderSinglePage(pageNo, skipScrollReset, skipScrollToView) {
     if (pageNo < 1 || pageNo > TOTAL_PAGES) return;
     currentPage = pageNo;
     var mode = viewMode;
@@ -2903,7 +2907,7 @@
       var cachedBlocks = pageAyahBlocksCache[pageNo];
       if (cachedBlocks) {
         renderWhenFontReady(pageNo, function () {
-          renderAyahPageContent(pageNo, cachedBlocks, skipScrollReset);
+          renderAyahPageContent(pageNo, cachedBlocks, skipScrollReset, skipScrollToView);
         });
         return;
       }
@@ -2911,7 +2915,7 @@
       loadPageAyahBlocks(pageNo).then(function (blocks) {
         if (currentPage !== pageNo || viewMode !== mode) return; // stale: navigated or switched mode before this resolved
         renderWhenFontReady(pageNo, function () {
-          renderAyahPageContent(pageNo, blocks, skipScrollReset);
+          renderAyahPageContent(pageNo, blocks, skipScrollReset, skipScrollToView);
         });
       }).catch(function (err) {
         console.error(err);
@@ -2924,7 +2928,7 @@
     var cached = pageLinesCache[pageNo];
     if (cached) {
       renderWhenFontReady(pageNo, function () {
-        renderPageContent(pageNo, cached, skipScrollReset);
+        renderPageContent(pageNo, cached, skipScrollReset, skipScrollToView);
       });
       return;
     }
@@ -2933,7 +2937,7 @@
     loadPageLines(pageNo).then(function (lines) {
       if (currentPage !== pageNo || viewMode !== mode) return;
       renderWhenFontReady(pageNo, function () {
-        renderPageContent(pageNo, lines, skipScrollReset);
+        renderPageContent(pageNo, lines, skipScrollReset, skipScrollToView);
       });
     }).catch(function (err) {
       console.error(err);
@@ -2979,7 +2983,7 @@
     });
   }
 
-  function renderPageContent(pageNo, linesOnPage, skipScrollReset) {
+  function renderPageContent(pageNo, linesOnPage, skipScrollReset, skipScrollToView) {
     var container = document.getElementById("mushafPage");
     var cursor = pageCursor[pageNo] || 0;
     var wordIndex = 0;
@@ -3099,7 +3103,7 @@
     }
 
     let allrev = container.querySelectorAll(".word.revealed");
-    if (allrev.length > 0) {
+    if (allrev.length > 0 && !skipScrollToView) {
       let lastel = allrev[allrev.length - 1];
       lastel.scrollIntoView({ block: "center", behavior: "smooth" });
     }
