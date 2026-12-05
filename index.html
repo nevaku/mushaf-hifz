@@ -150,6 +150,18 @@ window.addEventListener("beforeinstallprompt", function (e) {
       </label>
     </div>
 
+    <div class="settings-group tingkatan-sembunyi">
+      <div class="settings-label">Tingkatan Sembunyi (Kegiatan Hafalan)</div>
+      <label class="radio-row">
+        <input type="radio" name="tingkatanSembunyi" id="sembunyi00" value="0">
+        <span>0 <span class="row-hint">Tak Tampak</span></span>
+      </label>
+      <label class="radio-row">
+        <input type="radio" name="tingkatanSembunyi" id="sembunyi50" value="0.5">
+        <span>50% <span class="row-hint">Samar</span></span>
+      </label>
+    </div>
+
     <div class="settings-group">
       <div class="settings-label">Audio</div>
       <label class="check-row"><input type="checkbox" id="tapPlayToggle"><span>Putar audio saat ayat dibuka</span></label>
@@ -215,7 +227,7 @@ window.addEventListener("beforeinstallprompt", function (e) {
     </div>
 
     <div class="settings-group">
-      <div class="settings-label">Versi nevaku-mushaf-hifz 1.14-M 20261202</div>
+      <div class="settings-label">Versi nevaku-mushaf-hifz 1.15 20261205</div>
       <div class="settings-label">Pembaruan</div>
       <div class="update-row">
         <button type="button" class="chip" id="checkUpdate">Periksa pembaruan</button>
