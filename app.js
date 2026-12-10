@@ -3041,7 +3041,7 @@
       } else if (line[0] === "b") {
         html += '<div class="basmalah">' + BASMALAH + '</div>';
       } else { // "t" — a real mushaf line
-        html += '<div class="mushaf-line">';
+        html += '<div class="mushaf-line-wrap"><div class="mushaf-line">';
         line[1].forEach(function (run) {
           var surah = run[0], ayah = run[1], startWord = run[2], wordEntries = run[3], endsAyah = run[4], isSajdaAyah = run[5], tajweedEntries = run[6], glossEntries = run[7], codeEntries = run[8];
           for (var wi = 0; wi < wordEntries.length; wi++) {
@@ -3092,12 +3092,16 @@
             }
           }
         });
-        html += '</div>';
+        html += '</div></div>';
       }
     });
 
     html += '</div><div class="page-number">— ' + toArabicDigits(pageNo) + ' —</div>';
     container.innerHTML = html;
+
+    container.querySelectorAll(".mushaf-line").forEach(function (line) {
+      line.addEventListener("scroll", function () { updateLineScrollIndicator(line); }, { passive: true });
+    });
 
     container.querySelectorAll(".word, .wgloss, .num, .sajda-tag").forEach(function (el) {
       el.addEventListener("click", function () {
@@ -3381,6 +3385,32 @@
       // it's nicer to avoid that in the common case.
       document.documentElement.style.setProperty("--page-scale", Math.max(floor, minScale * 0.95).toFixed(3));
     }
+    updateAllLineScrollIndicators();
+  }
+
+  function updateLineScrollIndicator(line) {
+    var wrap = line.parentElement;
+    if (!wrap || !wrap.classList.contains("mushaf-line-wrap")) return;
+    if (line.scrollWidth <= line.clientWidth + 1) {
+      wrap.classList.remove("can-scroll-left", "can-scroll-right");
+      return;
+    }
+    var lr = line.getBoundingClientRect();
+    var first = line.firstElementChild;
+    var last = line.lastElementChild;
+    if (!first || !last) {
+      wrap.classList.remove("can-scroll-left", "can-scroll-right");
+      return;
+    }
+    // .mushaf-line is RTL: firstElementChild sits on the right, lastElementChild on the left
+    wrap.classList.toggle("can-scroll-right", first.getBoundingClientRect().right > lr.right + 2);
+    wrap.classList.toggle("can-scroll-left", last.getBoundingClientRect().left < lr.left - 2);
+  }
+
+  function updateAllLineScrollIndicators() {
+    var flow = document.querySelector(".ayat-flow");
+    if (!flow) return;
+    flow.querySelectorAll(".mushaf-line").forEach(updateLineScrollIndicator);
   }
 
   function goToPage(n) {
