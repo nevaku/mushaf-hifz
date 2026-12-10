@@ -2897,8 +2897,6 @@
       renderSinglePage(pageNo, true, skipScrollToView);
       return;
     }
-    renderSinglePage(pageNo+1, skipScrollReset, false);
-    renderSinglePage(pageNo-1, skipScrollReset, false);
     renderSinglePage(pageNo, skipScrollReset, skipScrollToView);
   }
 
