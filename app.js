@@ -545,7 +545,7 @@
     });
   }
 
-  // place the focus on an inclusive word range and re-render
+  // place the focus on an inclusive word range and update in-place
   function setFocusRange(start, end) {
     var total = countPageWords(currentPage);
     if (!total) return;
@@ -554,7 +554,7 @@
     if (end < start) end = start;
     focusRange = { page: currentPage, start: start, end: end };
     pageCursor[currentPage] = end + 1;
-    renderPage(currentPage, true);
+    updatePageRevealInPlace(false);
   }
 
   // focus the WHOLE ayah a word index belongs to (used by the ayah-badge tap and "Lanjut 1 Ayat")
@@ -2654,11 +2654,11 @@
 
     document.getElementById("revealAll").addEventListener("click", function () {
       pageCursor[currentPage] = countPageWords(currentPage);
-      renderPage(currentPage, true, true);
+      updatePageRevealInPlace(true);
     });
     document.getElementById("hideAll").addEventListener("click", function () {
       pageCursor[currentPage] = 0;
-      renderPage(currentPage, true, true);
+      updatePageRevealInPlace(true);
     });
     document.getElementById("spaceBtn").addEventListener("click", function () { if (kegiatanMode === "bacaan") moveFocus(1); else moveCursor(1); });
     document.getElementById("spaceBtnL").addEventListener("click", function () { if (kegiatanMode === "bacaan") moveFocus(1); else moveCursor(1); });
@@ -2809,7 +2809,7 @@
     if (next === cur) return;
     pageCursor[currentPage] = next;
     if (delta > 0) playWordAtIndex(currentPage, next - 1); // revealing a word aloud
-    renderPage(currentPage, true);
+    updatePageRevealInPlace(false);
   }
 
   // "Lanjut" past the last word of a page lands on the next page with its first word already
@@ -2855,7 +2855,7 @@
     }
     pageCursor[currentPage] = next;
     playAyahPair([targetSurah, targetAyah]); // whole-ayah reveal plays the whole ayah
-    renderPage(currentPage, true);
+    updatePageRevealInPlace(false);
   }
 
   function advanceToNextPageRevealFirstAyah() {
@@ -3120,7 +3120,7 @@
         pageCursor[currentPage] = idx + 1;
         if (isWord) playWordAtIndex(currentPage, idx);
         else playAyahPair(getPageWordAyahList(currentPage)[idx]); // num/sajda = whole-ayah reveal
-        renderPage(currentPage, true);
+        updatePageRevealInPlace(false);
       });
       if (el.classList.contains("word") || el.classList.contains("wgloss")) wireLongPressAyahActions(el);
     });
@@ -3139,24 +3139,50 @@
       if (readerScroll) readerScroll.scrollTop = 0;
     }
 
-    if (!skipScrollToView && !(playingAyah && Reciter.rangeActive() && audioPrefs.autoScroll)) {
-      // Re-centre on the word the reader is "at". In Hafalan that's the last word uncovered by
-      // the reveal cursor (ignoring hint words so opening a page with cursor===0 stays at the
-      // top). In Bacaan EVERY word is revealed, so centre only on the active focus word.
-      let anchor = null;
-      if (kegiatanMode === "bacaan") {
-        let focus = normalizedFocus();
-        if (focus) anchor = container.querySelector('.word[data-idx="' + Math.min(focus.start, focus.end) + '"]');
-      } else if (cursor > 0) {
-        anchor = container.querySelector('.word[data-idx="' + (cursor - 1) + '"]');
-        if (!anchor) {
-          let allrev = container.querySelectorAll(".word.revealed:not(.hint)");
-          if (allrev.length) anchor = allrev[allrev.length - 1];
-        }
-      }
-      if (anchor) anchor.scrollIntoView({ block: "center", behavior: "smooth" });
-    }
+    scrollToActiveWord(container, pageNo, skipScrollToView);
     afterPageRender(); // after the scroll reset, so centering on the playing ayah wins
+  }
+
+  function scrollToActiveWord(container, pageNo, skipScrollToView) {
+    if (skipScrollToView || (playingAyah && Reciter.rangeActive() && audioPrefs.autoScroll)) return;
+    // Re-centre on the word the reader is "at". In Hafalan that's the last word uncovered by
+    // the reveal cursor (ignoring hint words so opening a page with cursor===0 stays at the
+    // top). In Bacaan EVERY word is revealed, so centre only on the active focus word.
+    var cursor = pageCursor[pageNo] || 0;
+    var anchor = null;
+    if (kegiatanMode === "bacaan") {
+      var focus = normalizedFocus();
+      if (focus) anchor = container.querySelector('.word[data-idx="' + Math.min(focus.start, focus.end) + '"]');
+    } else if (cursor > 0) {
+      anchor = container.querySelector('.word[data-idx="' + (cursor - 1) + '"]');
+      if (!anchor) {
+        var allrev = container.querySelectorAll(".word.revealed:not(.hint)");
+        if (allrev.length) anchor = allrev[allrev.length - 1];
+      }
+    }
+    if (anchor) anchor.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+
+  // Update reveal/focus classes on the already-rendered page without rebuilding #mushafPage's
+  // innerHTML, re-wiring listeners, or re-running fitLinesToWidth(). Falls back to a full
+  // renderPage() if the DOM doesn't hold currentPage yet (e.g. still loading).
+  function updatePageRevealInPlace(skipScrollToView) {
+    var container = document.getElementById("mushafPage");
+    if (!container || +container.getAttribute("data-page") !== currentPage || container.querySelector(".page-loading")) {
+      renderPage(currentPage, true, skipScrollToView);
+      return;
+    }
+    var cursor = pageCursor[currentPage] || 0;
+    container.querySelectorAll(".word[data-idx]").forEach(function (el) {
+      var idx = +el.dataset.idx;
+      el.classList.toggle("revealed", idx < cursor || el.classList.contains("hint"));
+    });
+    container.querySelectorAll(".num[data-idx], .sajda-tag[data-idx]").forEach(function (el) {
+      var idx = +el.dataset.idx;
+      el.classList.toggle("revealed", idx < cursor || hintWordCount > 0);
+    });
+    applyBacaanFocus();
+    scrollToActiveWord(container, currentPage, skipScrollToView);
   }
 
   // "ayah" view mode — word-by-word + full-ayah Indonesian translation, continuous reading
@@ -3275,7 +3301,7 @@
         pageCursor[currentPage] = idx + 1;
         if (el.classList.contains("word")) playWordAtIndex(currentPage, idx);
         else playAyahPair(getPageWordAyahList(currentPage)[idx]);
-        renderPage(currentPage, true);
+        updatePageRevealInPlace(false);
       });
     });
     container.querySelectorAll(".ayah-block").forEach(function (block) {
