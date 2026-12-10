@@ -3101,6 +3101,7 @@
 
     container.querySelectorAll(".mushaf-line").forEach(function (line) {
       line.addEventListener("scroll", function () { updateLineScrollIndicator(line); }, { passive: true });
+      wireLineHorizontalDrag(line);
     });
 
     container.querySelectorAll(".word, .wgloss, .num, .sajda-tag").forEach(function (el) {
@@ -3412,6 +3413,44 @@
     var flow = document.querySelector(".ayat-flow");
     if (!flow) return;
     flow.querySelectorAll(".mushaf-line").forEach(updateLineScrollIndicator);
+  }
+
+  // Immediate horizontal drag-to-scroll on overflowing mushaf lines (desktop mouse;
+  // touchscreens scroll natively via touch-action: pan-x pan-y without holding).
+  function wireLineHorizontalDrag(line) {
+    var dragging = false, moved = false, startX = 0, startScroll = 0, pid = null;
+
+    function onMove(e) {
+      if (!dragging || e.pointerId !== pid) return;
+      var dx = e.clientX - startX;
+      if (!moved && Math.abs(dx) < 5) return;
+      moved = true;
+      line.scrollLeft = startScroll - dx;
+      updateLineScrollIndicator(line);
+    }
+
+    function onEnd(e) {
+      if (!dragging || e.pointerId !== pid) return;
+      dragging = false;
+      pid = null;
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerup", onEnd);
+      document.removeEventListener("pointercancel", onEnd);
+      if (moved) suppressNextWordClick = true;
+    }
+
+    line.addEventListener("pointerdown", function (e) {
+      if (e.pointerType !== "mouse" || e.button !== 0) return;
+      if (line.scrollWidth <= line.clientWidth + 1) return;
+      dragging = true;
+      moved = false;
+      pid = e.pointerId;
+      startX = e.clientX;
+      startScroll = line.scrollLeft;
+      document.addEventListener("pointermove", onMove);
+      document.addEventListener("pointerup", onEnd);
+      document.addEventListener("pointercancel", onEnd);
+    });
   }
 
   function goToPage(n) {

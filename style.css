@@ -1104,6 +1104,9 @@
     margin:0;
     overflow-x:auto;
     overflow-y:hidden;
+    -webkit-overflow-scrolling:touch;
+    overscroll-behavior-x:contain;
+    touch-action:pan-x pan-y;
     /* a line that still overflows past the fit floor keeps its fallback horizontal scroll,
        but the scrollbar itself renders as a stray "separator line" between rows (issue #15)
        — hide it entirely (both engines), the scroll still works */
@@ -1267,6 +1270,7 @@
      vertical panning keeps scrolling the page (checked at gesture start, so this must
      live on the elements themselves, not toggled mid-gesture) */
   .word, .wgloss, .aw-gloss, .ayah-word{ touch-action:pan-y; }
+  .mushaf-line .word, .mushaf-line .wgloss{ touch-action:pan-x pan-y; }
   /* tints land on the dragged text's spans only — arabic words, or translation words */
   .word.wsel, .wgloss.wsel, .aw-gloss.wsel, .tr-word.wsel{ background:#C9A64B73; border-radius:4px; }
   /* the full-ayah translation is drag-selectable for an arti-only stabilo — same gesture
