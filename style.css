@@ -1072,23 +1072,26 @@
   .mushaf-line-wrap.can-scroll-left::before,
   .mushaf-line-wrap.can-scroll-right::after{
     position:absolute;
-    top:2px;
+    top:50%;
     font-family:'Work Sans', system-ui, sans-serif;
     font-size:15px;
     font-weight:700;
     line-height:1;
-    color:rgba(122, 92, 36, .75);
+    color:rgba(122, 92, 36, .6);
     background:none;
     pointer-events:none;
     z-index:2;
+    transform:translateY(-50%) scale(2, 3);
   }
   .mushaf-line-wrap.can-scroll-left::before{
-    content:"‹";
+    content:"›";
     left:-4px;
+    transform-origin:left center;
   }
   .mushaf-line-wrap.can-scroll-right::after{
-    content:"›";
+    content:"‹";
     right:-4px;
+    transform-origin:right center;
   }
   .mushaf-line{
     display:flex;
