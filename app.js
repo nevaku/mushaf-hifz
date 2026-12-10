@@ -3512,13 +3512,15 @@
     }, { passive: false });
   }
 
-  // ---------------- hold 1s + drag left/right with page-curl to turn page ----------------
-  // RTL paging feel: hold steady for 1 second to arm page-turn mode, then drag left-to-right
-  // (dx > 0) to roll the page and pull the NEXT page in from the left edge, or right-to-left
-  // (dx < 0) to go back. Triggers page change only once dragged >= 1/4 of the page width.
-  var HOLD_TO_TURN_MS = 1000;
+  // ---------------- hold 700ms + drag left/right with page-curl to turn page ----------------
+  // RTL paging feel: hold steady for 700ms to arm page-turn mode (immediately showing a
+  // curled page-edge peek), then drag left-to-right (dx > 0) to roll the page and pull the
+  // NEXT page in from the left edge, or right-to-left (dx < 0) to go back. Triggers page
+  // change only once dragged >= 1/4 of the page width.
+  var HOLD_TO_TURN_MS = 700;
   var HOLD_MOVE_TOLERANCE = 12;
   var TURN_THRESHOLD_RATIO = 0.25;
+  var CURL_PEEK_PX = 32;
   var CURL_ANIM_MS = 230;
 
   function wireSwipeNavigation(el) {
@@ -3658,7 +3660,12 @@
       dragOriginX = lastX;
       curPageW = (mushafPageEl && mushafPageEl.clientWidth) || window.innerWidth;
       suppressNextWordClick = true;
-      if (stage) stage.classList.add("curl-armed");
+      var peekDir = currentPage < TOTAL_PAGES ? 1 : -1;
+      curDir = peekDir;
+      curReady = false;
+      curTargetPage = 0;
+      if (stage) stage.classList.add("curl-armed", "curl-animating");
+      applyCurlFrame(peekDir, CURL_PEEK_PX, curPageW, false, true, currentPage + peekDir);
       try { if (navigator.vibrate) navigator.vibrate(20); } catch (e) { /* unsupported */ }
     }
 
@@ -3697,13 +3704,14 @@
       }
       var dx = x - dragOriginX;
       if (!curling && Math.abs(dx) < 4) return;
+      if (!curling && stage) stage.classList.remove("curl-animating");
       curling = true;
       var dir = dx >= 0 ? 1 : -1;
       var targetPage = currentPage + dir;
       var inBounds = targetPage >= 1 && targetPage <= TOTAL_PAGES;
       var pageW = curPageW || (mushafPageEl && mushafPageEl.clientWidth) || window.innerWidth;
       var absDx = Math.abs(dx);
-      var curlPx = inBounds ? Math.min(pageW, absDx) : Math.min(pageW * 0.12, absDx * 0.25);
+      var curlPx = inBounds ? Math.min(pageW, Math.max(CURL_PEEK_PX, absDx)) : Math.min(pageW * 0.12, absDx * 0.25);
       var ready = inBounds && absDx >= pageW * TURN_THRESHOLD_RATIO;
       curDir = dir;
       curReady = ready;
@@ -3713,11 +3721,12 @@
 
     function handleEnd() {
       if (curling) finishCurl(curReady);
+      else if (armed) { curling = true; finishCurl(false); }
       else cancelAll();
     }
 
     function handleCancel() {
-      if (curling) finishCurl(false);
+      if (curling || armed) { curling = true; finishCurl(false); }
       else cancelAll();
     }
 
