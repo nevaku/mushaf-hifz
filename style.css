@@ -1074,12 +1074,11 @@
     position:absolute;
     top:0;
     bottom:0;
-    width:14px;
+    width:18px;
     display:flex;
     align-items:center;
-    justify-content:center;
     font-family:'Work Sans', system-ui, sans-serif;
-    font-size:11px;
+    font-size:22px;
     font-weight:700;
     line-height:1;
     color:rgba(122, 92, 36, .78);
@@ -1088,13 +1087,15 @@
   }
   .mushaf-line-wrap.can-scroll-left::before{
     content:"‹";
-    left:0;
-    background:linear-gradient(90deg, var(--paper) 40%, transparent 100%);
+    left:-4px;
+    justify-content:flex-start;
+    background:linear-gradient(90deg, var(--paper) 45%, transparent 100%);
   }
   .mushaf-line-wrap.can-scroll-right::after{
     content:"›";
-    right:0;
-    background:linear-gradient(270deg, var(--paper) 40%, transparent 100%);
+    right:-4px;
+    justify-content:flex-end;
+    background:linear-gradient(270deg, var(--paper) 45%, transparent 100%);
   }
   .mushaf-line{
     display:flex;
