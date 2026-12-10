@@ -2419,6 +2419,15 @@
     tintWordSelection();
   }
 
+  // Silently cancel a freshly-armed (undragged) word selection when the user keeps holding
+  // past 1 second to enter hold-and-drag page-turn mode.
+  function abortWordSelectionSilently() {
+    if (!wordSel) return;
+    wordSel = null;
+    detachWordSel();
+    tintWordSelection();
+  }
+
   // a vertical drag scrolls (touch-action:pan-y) and the browser reclaims the pointer —
   // land the selection softly at what was already picked instead of throwing it away
   function wordSelCancel() {
@@ -2635,7 +2644,13 @@
     // (view mode, content toggles, sizes, hint words) live in the right settings panel.
     reader.innerHTML =
       '<div class="reader-scroll" id="readerScroll">' +
+      '<div class="page-curl-stage" id="pageCurlStage">' +
+      '<div class="page-curl-under" id="pageCurlUnder" aria-hidden="true">' +
+      '<span class="page-curl-badge" id="pageCurlBadge"></span>' +
+      '</div>' +
       '<div class="mushaf-page" id="mushafPage"></div>' +
+      '<div class="page-curl-roll" id="pageCurlRoll" aria-hidden="true"></div>' +
+      '</div>' +
       '</div>' +
       '<div class="reveal-controls">' +
       '<button id="spaceBtnL" class="step minor" title="Lanjut">ف</button>' +
@@ -3526,40 +3541,234 @@
     }, { passive: false });
   }
 
-  // ---------------- swipe left/right to page turn (issue #12) ----------------
-  // RTL paging feel (user-confirmed): dragging left-to-right (dx > 0) pulls the NEXT page in
-  // from the left edge, right-to-left goes back. Deliberately skipped for: multi-touch
-  // (that's a pinch), a single finger starting on a horizontally-scrollable mushaf line (that
-  // drag should scroll the line, not the page), and while zoomed (that's panning). Requires
-  // the horizontal component to clearly dominate so vertical page scrolling never pages.
-  var SWIPE_MIN_DX = 60;
-  var SWIPE_DOMINANCE = 1.5;
+  // ---------------- hold 1s + drag left/right with page-curl to turn page ----------------
+  // RTL paging feel: hold steady for 1 second to arm page-turn mode, then drag left-to-right
+  // (dx > 0) to roll the page and pull the NEXT page in from the left edge, or right-to-left
+  // (dx < 0) to go back. Triggers page change only once dragged >= 1/4 of the page width.
+  var HOLD_TO_TURN_MS = 1000;
+  var HOLD_MOVE_TOLERANCE = 12;
+  var TURN_THRESHOLD_RATIO = 0.25;
+  var CURL_ANIM_MS = 230;
 
   function wireSwipeNavigation(el) {
-    var startX = 0, startY = 0, tracking = false;
+    var stage = document.getElementById("pageCurlStage");
+    var curlRoll = document.getElementById("pageCurlRoll");
+    var curlBadge = document.getElementById("pageCurlBadge");
+    var holdTimer = null;
+    var animTimer = null;
+    var activePointerId = null;
+    var startX = 0, startY = 0, lastX = 0, dragOriginX = 0;
+    var armed = false, curling = false, isAnimating = false;
+    var curDir = 0, curReady = false, curTargetPage = 0, curPageW = 0;
 
+    function clearHoldTimer() {
+      if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+    }
+
+    function resetCurlVisuals() {
+      if (stage) stage.classList.remove("curl-armed", "curling", "curl-from-left", "curl-from-right", "curl-ready", "curl-animating");
+      if (mushafPageEl) {
+        mushafPageEl.style.clipPath = "";
+        mushafPageEl.style.transformOrigin = "";
+        if (pageZoom <= 1.001) mushafPageEl.style.transform = "";
+      }
+      if (curlRoll) {
+        curlRoll.style.left = "";
+        curlRoll.style.right = "";
+        curlRoll.style.width = "";
+        curlRoll.style.opacity = "";
+      }
+      if (curlBadge) curlBadge.textContent = "";
+    }
+
+    function detachDocListeners() {
+      document.removeEventListener("pointermove", onPointerMove);
+      document.removeEventListener("pointerup", onPointerUp);
+      document.removeEventListener("pointercancel", onPointerCancel);
+    }
+
+    function cancelAll() {
+      clearHoldTimer();
+      detachDocListeners();
+      activePointerId = null;
+      armed = false;
+      curling = false;
+      curDir = 0;
+      curReady = false;
+      curTargetPage = 0;
+      if (!isAnimating) resetCurlVisuals();
+    }
+
+    function applyCurlFrame(dir, curlPx, pageW, ready, inBounds, targetPage) {
+      if (!stage || !mushafPageEl || !curlRoll) return;
+      stage.classList.add("curling");
+      stage.classList.toggle("curl-from-left", dir > 0);
+      stage.classList.toggle("curl-from-right", dir < 0);
+      stage.classList.toggle("curl-ready", ready);
+
+      var clamped = Math.max(0, Math.min(pageW, curlPx));
+      var ratio = pageW > 0 ? clamped / pageW : 0;
+      var angle = ratio * 14 * (dir > 0 ? -1 : 1);
+      mushafPageEl.style.transformOrigin = dir > 0 ? "right center" : "left center";
+      mushafPageEl.style.clipPath = dir > 0
+        ? "inset(0 0 0 " + clamped.toFixed(1) + "px)"
+        : "inset(0 " + clamped.toFixed(1) + "px 0 0)";
+      mushafPageEl.style.transform = "rotateY(" + angle.toFixed(2) + "deg)";
+
+      var rollW = clamped > 1 ? Math.min(84, 16 + clamped * 0.28) : 0;
+      var rollEdge = Math.max(0, clamped - rollW * 0.35);
+      curlRoll.style.width = rollW.toFixed(1) + "px";
+      curlRoll.style.opacity = clamped > 1 ? "1" : "0";
+      if (dir > 0) {
+        curlRoll.style.left = rollEdge.toFixed(1) + "px";
+        curlRoll.style.right = "";
+      } else {
+        curlRoll.style.right = rollEdge.toFixed(1) + "px";
+        curlRoll.style.left = "";
+      }
+
+      if (curlBadge) {
+        if (!inBounds) curlBadge.textContent = currentPage <= 1 ? "Halaman pertama" : "Halaman terakhir";
+        else curlBadge.textContent = (dir > 0 ? "‹ Hal. " : "Hal. ") + targetPage + (dir < 0 ? " ›" : "");
+      }
+    }
+
+    function finishCurl(commit) {
+      if (!curling || !stage || !mushafPageEl || !curlRoll) {
+        cancelAll();
+        return;
+      }
+      var dir = curDir;
+      var targetPage = curTargetPage;
+      var pageW = curPageW || mushafPageEl.clientWidth || window.innerWidth;
+      clearHoldTimer();
+      detachDocListeners();
+      activePointerId = null;
+      armed = false;
+      curling = false;
+      isAnimating = true;
+      stage.classList.remove("curl-armed");
+      stage.classList.add("curl-animating");
+
+      if (commit && targetPage >= 1 && targetPage <= TOTAL_PAGES) {
+        mushafPageEl.style.clipPath = dir > 0
+          ? "inset(0 0 0 " + pageW.toFixed(1) + "px)"
+          : "inset(0 " + pageW.toFixed(1) + "px 0 0)";
+        mushafPageEl.style.transform = "rotateY(" + (dir > 0 ? -18 : 18) + "deg)";
+        curlRoll.style.width = "16px";
+        curlRoll.style.opacity = "0";
+        if (dir > 0) { curlRoll.style.left = pageW.toFixed(1) + "px"; curlRoll.style.right = ""; }
+        else { curlRoll.style.right = pageW.toFixed(1) + "px"; curlRoll.style.left = ""; }
+      } else {
+        mushafPageEl.style.clipPath = "inset(0 0 0 0)";
+        mushafPageEl.style.transform = "rotateY(0deg)";
+        curlRoll.style.width = "0px";
+        curlRoll.style.opacity = "0";
+        if (dir > 0) { curlRoll.style.left = "0px"; curlRoll.style.right = ""; }
+        else { curlRoll.style.right = "0px"; curlRoll.style.left = ""; }
+      }
+
+      clearTimeout(animTimer);
+      animTimer = setTimeout(function () {
+        animTimer = null;
+        isAnimating = false;
+        resetCurlVisuals();
+        if (commit && targetPage >= 1 && targetPage <= TOTAL_PAGES) {
+          goToPage(targetPage);
+        }
+      }, CURL_ANIM_MS);
+    }
+
+    function armPageTurn() {
+      holdTimer = null;
+      if (activePointerId === null || isAnimating || pageZoom > 1.001) return;
+      // If a 500ms word selection fired on this same stationary hold and hasn't been dragged,
+      // hand the gesture cleanly over to page-turn mode; if the user already dragged a word
+      // range, leave stabilo selection alone.
+      if (wordSel) {
+        var movedSel = wordSel.kind === "tr"
+          ? wordSel.cur !== wordSel.origin
+          : wordSel.curIdx !== wordSel.originIdx;
+        if (movedSel) { cancelAll(); return; }
+        abortWordSelectionSilently();
+      }
+      armed = true;
+      dragOriginX = lastX;
+      curPageW = (mushafPageEl && mushafPageEl.clientWidth) || window.innerWidth;
+      suppressNextWordClick = true;
+      if (stage) stage.classList.add("curl-armed");
+      try { if (navigator.vibrate) navigator.vibrate(20); } catch (e) { /* unsupported */ }
+    }
+
+    function onPointerMove(e) {
+      if (e.pointerId !== activePointerId) return;
+      lastX = e.clientX;
+      if (!armed) {
+        if (Math.abs(e.clientX - startX) > HOLD_MOVE_TOLERANCE || Math.abs(e.clientY - startY) > HOLD_MOVE_TOLERANCE) {
+          cancelAll();
+        }
+        return;
+      }
+      var dx = e.clientX - dragOriginX;
+      if (!curling && Math.abs(dx) < 4) return;
+      curling = true;
+      var dir = dx >= 0 ? 1 : -1;
+      var targetPage = currentPage + dir;
+      var inBounds = targetPage >= 1 && targetPage <= TOTAL_PAGES;
+      var pageW = curPageW || (mushafPageEl && mushafPageEl.clientWidth) || window.innerWidth;
+      var absDx = Math.abs(dx);
+      var curlPx = inBounds ? Math.min(pageW, absDx) : Math.min(pageW * 0.12, absDx * 0.25);
+      var ready = inBounds && absDx >= pageW * TURN_THRESHOLD_RATIO;
+      curDir = dir;
+      curReady = ready;
+      curTargetPage = inBounds ? targetPage : 0;
+      applyCurlFrame(dir, curlPx, pageW, ready, inBounds, targetPage);
+    }
+
+    function onPointerUp(e) {
+      if (e.pointerId !== activePointerId) return;
+      if (curling) finishCurl(curReady);
+      else cancelAll();
+    }
+
+    function onPointerCancel(e) {
+      if (e.pointerId !== activePointerId) return;
+      if (curling) finishCurl(false);
+      else cancelAll();
+    }
+
+    el.addEventListener("pointerdown", function (e) {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (activePointerId !== null || isAnimating || pageZoom > 1.001) return;
+      if (Date.now() < swipeLockedUntil) return;
+      if (e.target && e.target.closest && e.target.closest("button, input, select, textarea, a, .ayah-popup, .note-sheet")) return;
+      var line = e.target && e.target.closest ? e.target.closest(".mushaf-line") : null;
+      if (line && line.scrollWidth > line.clientWidth + 1) return;
+
+      activePointerId = e.pointerId;
+      startX = lastX = e.clientX;
+      startY = e.clientY;
+      armed = false;
+      curling = false;
+      clearHoldTimer();
+      holdTimer = setTimeout(armPageTurn, HOLD_TO_TURN_MS);
+      document.addEventListener("pointermove", onPointerMove);
+      document.addEventListener("pointerup", onPointerUp);
+      document.addEventListener("pointercancel", onPointerCancel);
+    });
+
+    // Multi-touch (pinch-zoom) immediately cancels hold/curl.
     el.addEventListener("touchstart", function (e) {
-      if (swipeLocked()) { tracking = false; return; } // a word selection (or its just-released trailing touch) owns this gesture
-      if (e.touches.length !== 1) { tracking = false; return; } // pinch start — not a swipe
-      var line = e.target.closest ? e.target.closest(".mushaf-line") : null;
-      if (line && line.scrollWidth > line.clientWidth + 1) { tracking = false; return; }
-      tracking = true;
-      startX = e.touches[0].clientX;
-      startY = e.touches[0].clientY;
+      if (e.touches.length > 1) {
+        if (curling) finishCurl(false);
+        else cancelAll();
+      }
     }, { passive: true });
 
-    el.addEventListener("touchcancel", function () { tracking = false; });
-
-    el.addEventListener("touchend", function (e) {
-      if (!tracking) return;
-      tracking = false;
-      if (swipeLocked()) return; // the hold fired mid-gesture (or just ended) — not a page turn
-      if (pageZoom > 1.001) return; // panning a zoomed page, not turning it
-      var t = e.changedTouches[0];
-      var dx = t.clientX - startX, dy = t.clientY - startY;
-      if (Math.abs(dx) < SWIPE_MIN_DX || Math.abs(dx) < Math.abs(dy) * SWIPE_DOMINANCE) return;
-      goToPage(dx > 0 ? currentPage + 1 : currentPage - 1);
-    });
+    // Prevent browser scroll/back-gesture from stealing horizontal drag once armed.
+    el.addEventListener("touchmove", function (e) {
+      if (armed || curling) e.preventDefault();
+    }, { passive: false });
   }
 
   // ---------------- keyboard: space to reveal next word, backspace to undo ----------------
