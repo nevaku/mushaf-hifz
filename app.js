@@ -20,10 +20,76 @@
   }
 
   // ---------------- state ----------------
-  var currentPage = 1;
+  var currentPage = 0;
   var pageCursor = Object.create(null);      // pageNumber -> how many words (in reading order) are revealed
   var pageWordCountCache = Object.create(null);
   var pageWordAyahCache = Object.create(null); // pageNumber -> [[surah,ayah], ...] parallel to word reading order
+
+  // Persist reading position (active page, LRU map of recent pages' reveal cursors, and
+  // Bacaan focusRange) across reloads and app restarts.
+  var READING_STATE_KEY = "mushafHifzReadingState";
+  var MAX_SAVED_CURSORS = 25;
+  var cursorHistory = [];
+
+  function recordCursorPage(pageNo) {
+    if (!(pageNo >= 1 && pageNo <= TOTAL_PAGES)) return;
+    var idx = cursorHistory.indexOf(pageNo);
+    if (idx !== -1) cursorHistory.splice(idx, 1);
+    if ((pageCursor[pageNo] || 0) > 0) {
+      cursorHistory.push(pageNo);
+      while (cursorHistory.length > MAX_SAVED_CURSORS) cursorHistory.shift();
+    }
+  }
+
+  function saveReadingState() {
+    if (!(currentPage >= 1 && currentPage <= TOTAL_PAGES)) return;
+    recordCursorPage(currentPage);
+    var cursors = Object.create(null);
+    for (var i = 0; i < cursorHistory.length; i++) {
+      var p = cursorHistory[i];
+      var c = pageCursor[p] || 0;
+      if (c > 0) cursors[p] = c;
+    }
+    var focus = (typeof focusRange !== "undefined" && focusRange && focusRange.page === currentPage)
+      ? { page: focusRange.page, start: focusRange.start, end: focusRange.end }
+      : null;
+    try {
+      localStorage.setItem(READING_STATE_KEY, JSON.stringify({
+        page: currentPage,
+        cursors: cursors,
+        focus: focus
+      }));
+    } catch (e) { /* storage unavailable or full — state just won't persist */ }
+  }
+
+  function loadReadingState() {
+    var startPage = 1;
+    try {
+      var raw = localStorage.getItem(READING_STATE_KEY);
+      if (!raw) return startPage;
+      var saved = JSON.parse(raw);
+      if (!saved || typeof saved !== "object") return startPage;
+      if (Number.isInteger(saved.page) && saved.page >= 1 && saved.page <= TOTAL_PAGES) {
+        startPage = saved.page;
+      }
+      if (saved.cursors && typeof saved.cursors === "object") {
+        Object.keys(saved.cursors).forEach(function (k) {
+          var p = parseInt(k, 10);
+          var c = saved.cursors[k];
+          if (Number.isInteger(p) && p >= 1 && p <= TOTAL_PAGES && Number.isInteger(c) && c > 0) {
+            pageCursor[p] = c;
+            recordCursorPage(p);
+          }
+        });
+      }
+      if (saved.focus && saved.focus.page === startPage &&
+        Number.isInteger(saved.focus.start) && Number.isInteger(saved.focus.end) &&
+        saved.focus.start >= 0 && saved.focus.end >= 0) {
+        focusRange = { page: saved.focus.page, start: saved.focus.start, end: saved.focus.end };
+      }
+    } catch (e) { /* corrupt/unavailable storage — start from page 1 */ }
+    return startPage;
+  }
 
   var reader = document.getElementById("reader");
   var shell = document.getElementById("shell");
@@ -974,6 +1040,7 @@
       }
       karaoke.applied = newMax;
       pageCursor[currentPage] = endIdx + 1;
+      saveReadingState();
       // auto-scroll line-follow: keep the LINE being recited inside a comfort band
       // (mushaf mode anchors the whole .mushaf-line, ayat mode the word's own box) —
       // scrolling only fires when the recitation leaves the band, not on every word
@@ -2911,6 +2978,7 @@
   function renderSinglePage(pageNo, skipScrollReset, skipScrollToView, shouldPrefetch) {
     if (!(pageNo >= 1 && pageNo <= TOTAL_PAGES)) return;
     currentPage = pageNo;
+    saveReadingState();
     var mode = viewMode;
     var token = ++qcfRenderToken; // invalidate any in-flight page/font load from a previous render
 
@@ -3181,6 +3249,7 @@
       el.classList.toggle("revealed", idx < cursor || hintWordCount > 0);
     });
     applyBacaanFocus();
+    saveReadingState();
     scrollToActiveWord(container, currentPage, skipScrollToView);
   }
 
@@ -3211,7 +3280,7 @@
       }).join(" ");
   }
 
-  function renderAyahPageContent(pageNo, blocks, skipScrollReset) {
+  function renderAyahPageContent(pageNo, blocks, skipScrollReset, skipScrollToView) {
     var container = document.getElementById("mushafPage");
     var cursor = pageCursor[pageNo] || 0;
     var wordIndex = 0;
@@ -3335,6 +3404,7 @@
       resetPageZoom();
       if (readerScroll) readerScroll.scrollTop = 0;
     }
+    scrollToActiveWord(container, pageNo, skipScrollToView);
     afterPageRender(); // after the scroll reset, so centering on the playing ayah wins
   }
 
@@ -3902,8 +3972,14 @@
     buildReaderShell();
     wireSettingsPanel(); // re-applies the Kegiatan UI, harmless idempotent
     wireAudioBar();
-    renderPage(1);
+    var startPage = loadReadingState();
+    renderPage(startPage);
   }
+
+  window.addEventListener("pagehide", saveReadingState);
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "hidden") saveReadingState();
+  });
 
   try {
     boot();
