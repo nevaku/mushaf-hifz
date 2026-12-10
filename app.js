@@ -2891,6 +2891,212 @@
     applyKegiatanUI();
     applyTingkatanSembunyiUI();
     applyImmersiveUI();
+    wireSettingProfiles();
+  }
+
+  // ---------------- setting profiles (all settings except bookmarks, notes, highlights) ----------------
+  var SETTING_PROFILES_KEY = "mushafHifzSettingProfiles";
+
+  function loadSettingProfilesStore() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(SETTING_PROFILES_KEY));
+      if (raw && typeof raw === "object" && raw.profiles && typeof raw.profiles === "object") {
+        return { active: typeof raw.active === "string" ? raw.active : "", profiles: raw.profiles };
+      }
+    } catch (e) { /* corrupt/unavailable */ }
+    return { active: "", profiles: Object.create(null) };
+  }
+
+  function saveSettingProfilesStore(store) {
+    try {
+      localStorage.setItem(SETTING_PROFILES_KEY, JSON.stringify(store));
+    } catch (e) { /* storage unavailable or full */ }
+  }
+
+  function captureCurrentSettings() {
+    return {
+      viewMode: viewMode,
+      immersive: !!immersive,
+      kegiatanMode: kegiatanMode,
+      tingkatanSembunyiMode: tingkatanSembunyiMode,
+      contentPrefs: {
+        translation: !!contentPrefs.translation,
+        wordGloss: !!contentPrefs.wordGloss,
+        tajweed: !!contentPrefs.tajweed
+      },
+      arabicFont: arabicFont,
+      ayahFontScale: ayahFontScale,
+      translationFontScale: translationFontScale,
+      hintWordCount: hintWordCount,
+      audioPrefs: {
+        tapPlay: !!audioPrefs.tapPlay,
+        syncReveal: !!audioPrefs.syncReveal,
+        autoScroll: !!audioPrefs.autoScroll,
+        repeat: audioPrefs.repeat,
+        repeatMode: audioPrefs.repeatMode,
+        speed: audioPrefs.speed
+      }
+    };
+  }
+
+  function applySettingsSnapshot(snap) {
+    if (!snap || typeof snap !== "object") return;
+
+    if (snap.viewMode === "mushaf" || snap.viewMode === "ayah") {
+      viewMode = snap.viewMode;
+      try { localStorage.setItem(VIEW_MODE_KEY, viewMode); } catch (e) {}
+      resetPageZoom();
+    }
+    if (typeof snap.immersive === "boolean") {
+      immersive = snap.immersive;
+      try { localStorage.setItem(IMMERSIVE_KEY, immersive ? "1" : "0"); } catch (e) {}
+    }
+    if (snap.kegiatanMode === "hafalan" || snap.kegiatanMode === "bacaan") {
+      kegiatanMode = snap.kegiatanMode;
+      try { localStorage.setItem(KEGIATAN_KEY, kegiatanMode); } catch (e) {}
+      if (kegiatanMode !== "bacaan") { focusRange = null; focusAfterNav = null; clearBacaanFocus(); }
+    }
+    if (snap.tingkatanSembunyiMode === "sembunyi00" || snap.tingkatanSembunyiMode === "sembunyi25" || snap.tingkatanSembunyiMode === "sembunyi50") {
+      tingkatanSembunyiMode = snap.tingkatanSembunyiMode;
+      try { localStorage.setItem(TINGKATAN_SEMBUNYI_KEY, tingkatanSembunyiMode); } catch (e) {}
+    }
+    if (snap.contentPrefs && typeof snap.contentPrefs === "object") {
+      if (typeof snap.contentPrefs.translation === "boolean") contentPrefs.translation = snap.contentPrefs.translation;
+      if (typeof snap.contentPrefs.wordGloss === "boolean") contentPrefs.wordGloss = snap.contentPrefs.wordGloss;
+      if (typeof snap.contentPrefs.tajweed === "boolean") contentPrefs.tajweed = snap.contentPrefs.tajweed;
+      try { localStorage.setItem(CONTENT_PREFS_KEY, JSON.stringify(contentPrefs)); } catch (e) {}
+    }
+    if (typeof snap.arabicFont === "string" && ARABIC_FONTS[snap.arabicFont]) {
+      arabicFont = snap.arabicFont;
+      try { localStorage.setItem(ARABIC_FONT_KEY, arabicFont); } catch (e) {}
+    }
+    if (typeof snap.ayahFontScale === "number" && isFinite(snap.ayahFontScale)) {
+      ayahFontScale = Math.max(AYAH_FONT_SCALE_MIN, Math.min(AYAH_FONT_SCALE_MAX, Math.round(snap.ayahFontScale * 100) / 100));
+      try { localStorage.setItem(AYAH_FONT_SCALE_KEY, String(ayahFontScale)); } catch (e) {}
+    }
+    if (typeof snap.translationFontScale === "number" && isFinite(snap.translationFontScale)) {
+      translationFontScale = Math.max(AYAH_FONT_SCALE_MIN, Math.min(AYAH_FONT_SCALE_MAX, Math.round(snap.translationFontScale * 100) / 100));
+      try { localStorage.setItem(TRANSLATION_FONT_SCALE_KEY, String(translationFontScale)); } catch (e) {}
+    }
+    if (Number.isInteger(snap.hintWordCount)) {
+      hintWordCount = Math.max(0, Math.min(HINT_WORDS_MAX, snap.hintWordCount));
+      try { localStorage.setItem(HINT_WORDS_KEY, String(hintWordCount)); } catch (e) {}
+    }
+    if (snap.audioPrefs && typeof snap.audioPrefs === "object") {
+      if (typeof snap.audioPrefs.tapPlay === "boolean") audioPrefs.tapPlay = snap.audioPrefs.tapPlay;
+      if (typeof snap.audioPrefs.syncReveal === "boolean") audioPrefs.syncReveal = snap.audioPrefs.syncReveal;
+      if (typeof snap.audioPrefs.autoScroll === "boolean") audioPrefs.autoScroll = snap.audioPrefs.autoScroll;
+      if (Number.isInteger(snap.audioPrefs.repeat) && snap.audioPrefs.repeat >= 1 && snap.audioPrefs.repeat <= RANGE_REPEAT_MAX) {
+        audioPrefs.repeat = snap.audioPrefs.repeat;
+      }
+      if (snap.audioPrefs.repeatMode === "ayah" || snap.audioPrefs.repeatMode === "range") {
+        audioPrefs.repeatMode = snap.audioPrefs.repeatMode;
+      }
+      if (typeof snap.audioPrefs.speed === "number" && snap.audioPrefs.speed >= 0.5 && snap.audioPrefs.speed <= 2) {
+        audioPrefs.speed = snap.audioPrefs.speed;
+      }
+      saveAudioPrefs();
+      Reciter.setSpeed(audioPrefs.speed);
+    }
+
+    // Sync all settings controls & body classes, then repaint the current page once.
+    applyViewModeUI();
+    applyImmersiveUI();
+    applyKegiatanUI();
+    applyTingkatanSembunyiUI();
+    applyContentPrefsUI();
+    applyArabicFont();
+    applyAyahFontScale();
+    applyTranslationFontScale();
+    applyTapPlayUI();
+    refreshRangeControls();
+    var afSel = document.getElementById("arabicFontSelect");
+    if (afSel) afSel.value = arabicFont;
+    var hwSel = document.getElementById("hintWordSelect");
+    if (hwSel) hwSel.value = String(hintWordCount);
+    if (currentPage >= 1 && currentPage <= TOTAL_PAGES) renderPage(currentPage, true, true);
+  }
+
+  function wireSettingProfiles() {
+    var selectEl = document.getElementById("profileSelect");
+    var nameInput = document.getElementById("profileNameInput");
+    var saveBtn = document.getElementById("profileSave");
+    var deleteBtn = document.getElementById("profileDelete");
+    var statusEl = document.getElementById("profileStatus");
+    if (!selectEl || !nameInput || !saveBtn || !deleteBtn) return;
+
+    var store = loadSettingProfilesStore();
+    var statusTimer = null;
+
+    function showProfileStatus(msg) {
+      if (!statusEl) return;
+      statusEl.textContent = msg;
+      clearTimeout(statusTimer);
+      if (msg) statusTimer = setTimeout(function () { statusEl.textContent = ""; }, 3000);
+    }
+
+    function renderProfileOptions() {
+      var names = Object.keys(store.profiles).sort(function (a, b) { return a.localeCompare(b, "id"); });
+      selectEl.innerHTML = '<option value="">— Pilih profil —</option>';
+      names.forEach(function (name) {
+        var opt = document.createElement("option");
+        opt.value = name;
+        opt.textContent = name;
+        selectEl.appendChild(opt);
+      });
+      if (store.active && store.profiles[store.active]) {
+        selectEl.value = store.active;
+      } else {
+        selectEl.value = "";
+      }
+      deleteBtn.disabled = !selectEl.value;
+    }
+
+    function saveProfile() {
+      var name = (nameInput.value || "").trim() || selectEl.value;
+      if (!name) {
+        showProfileStatus("Isi nama profil terlebih dahulu");
+        nameInput.focus();
+        return;
+      }
+      var isUpdate = !!store.profiles[name];
+      store.profiles[name] = captureCurrentSettings();
+      store.active = name;
+      saveSettingProfilesStore(store);
+      renderProfileOptions();
+      nameInput.value = name;
+      showProfileStatus(isUpdate ? 'Profil "' + name + '" diperbarui ✓' : 'Profil "' + name + '" disimpan ✓');
+    }
+
+    selectEl.addEventListener("change", function () {
+      var name = selectEl.value;
+      deleteBtn.disabled = !name;
+      if (!name || !store.profiles[name]) return;
+      store.active = name;
+      saveSettingProfilesStore(store);
+      nameInput.value = name;
+      applySettingsSnapshot(store.profiles[name]);
+      showProfileStatus('Profil "' + name + '" diterapkan ✓');
+    });
+
+    saveBtn.addEventListener("click", saveProfile);
+    nameInput.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); saveProfile(); }
+    });
+
+    deleteBtn.addEventListener("click", function () {
+      var name = selectEl.value;
+      if (!name || !store.profiles[name]) return;
+      delete store.profiles[name];
+      if (store.active === name) store.active = "";
+      saveSettingProfilesStore(store);
+      renderProfileOptions();
+      if (nameInput.value.trim() === name) nameInput.value = "";
+      showProfileStatus('Profil "' + name + '" dihapus');
+    });
+
+    renderProfileOptions();
+    if (store.active && store.profiles[store.active]) nameInput.value = store.active;
   }
 
   // Measures the actual rendered height of the app header and the fixed footer bar, and

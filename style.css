@@ -486,6 +486,39 @@
     color:#cfd8c6;
     min-height:1em;
   }
+  .profile-row{
+    display:flex;
+    align-items:center;
+    gap:8px;
+    margin-bottom:8px;
+  }
+  .profile-row:last-of-type{
+    margin-bottom:4px;
+  }
+  .profile-row select,
+  .profile-row input[type="text"]{
+    flex:1;
+    min-width:0;
+    background:#173424;
+    color:#f3efe4;
+    border:1px solid #355843;
+    border-radius:8px;
+    padding:6px 10px;
+    font-family:inherit;
+    font-size:13px;
+  }
+  .profile-row input[type="text"]::placeholder{
+    color:#8da393;
+  }
+  .profile-row button:disabled{
+    opacity:.45;
+    cursor:default;
+  }
+  .profile-status{
+    font-size:12px;
+    color:#cfd8c6;
+    min-height:1em;
+  }
   /* settings-panel copy of the install affordance (the banner below is the other entrance) */
   .pwa-status{
     font-size:12px;
