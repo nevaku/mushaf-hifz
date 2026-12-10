@@ -883,11 +883,18 @@
     max-width:760px;
     flex-shrink:0;
     perspective:1400px;
+    user-select:none;
+    -webkit-user-select:none;
+    -webkit-touch-callout:none;
+  }
+  .page-curl-stage .mushaf-page,
+  .page-curl-stage .mushaf-page *{
+    user-select:none;
+    -webkit-user-select:none;
+    -webkit-touch-callout:none;
   }
   .page-curl-stage.curl-armed,
   .page-curl-stage.curling{
-    user-select:none;
-    -webkit-user-select:none;
     touch-action:none;
   }
   .page-curl-stage.curl-armed .mushaf-page{

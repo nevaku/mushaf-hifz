@@ -3512,12 +3512,12 @@
     }, { passive: false });
   }
 
-  // ---------------- hold 700ms + drag left/right with page-curl to turn page ----------------
-  // RTL paging feel: hold steady for 700ms to arm page-turn mode (immediately showing a
+  // ---------------- hold 400ms + drag left/right with page-curl to turn page ----------------
+  // RTL paging feel: hold steady for 400ms to arm page-turn mode (immediately showing a
   // curled page-edge peek), then drag left-to-right (dx > 0) to roll the page and pull the
   // NEXT page in from the left edge, or right-to-left (dx < 0) to go back. Triggers page
   // change only once dragged >= 1/4 of the page width.
-  var HOLD_TO_TURN_MS = 700;
+  var HOLD_TO_TURN_MS = 400;
   var HOLD_MOVE_TOLERANCE = 12;
   var TURN_THRESHOLD_RATIO = 0.25;
   var CURL_PEEK_PX = 32;
@@ -3786,6 +3786,11 @@
       document.addEventListener("pointerup", onMouseUp);
       document.addEventListener("pointercancel", onMouseCancel);
     });
+
+    // Block native OS long-press text selection / context menu (~500ms buzz + touchcancel)
+    // on the mushaf reading surface so the 700ms hold-to-turn gesture completes cleanly.
+    el.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+    el.addEventListener("selectstart", function (e) { e.preventDefault(); });
   }
 
   // ---------------- keyboard: space to reveal next word, backspace to undo ----------------
