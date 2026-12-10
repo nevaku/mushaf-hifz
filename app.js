@@ -1084,6 +1084,9 @@
   // true between a ▶ click and its (possibly navigation-delayed) start — suppresses the
   // updateStatus field re-sync so it can't rewrite the range the user just asked for
   var rangeStartPending = false;
+  // one-shot page guard for manual #rangeSurah picks: prevents updateStatus from overwriting
+  // the chosen surah back to the page's first surah on multi-surah pages (upstream issue #38)
+  var suppressRangeSyncForPage = 0;
 
   function wireRangeControls() {
     var surahSel = document.getElementById("rangeSurah");
@@ -1127,8 +1130,13 @@
       clampRange();
       saveAudioPrefs();
       // the reader follows the pick — the panel and the page must tell the same story
-      // (guarded: never yank the page out from under a running range)
-      if (!Reciter.rangeActive()) goToPage(SURAH_META[audioPrefs.surah - 1][6]);
+      // (guarded: never yank the page out from under a running range, and never overwrite
+      // the picked surah back to the page's first surah on multi-surah pages)
+      var targetPage = SURAH_META[audioPrefs.surah - 1][6];
+      if (!Reciter.rangeActive() && targetPage !== currentPage) {
+        suppressRangeSyncForPage = targetPage;
+        goToPage(targetPage);
+      }
     });
     fromInput.addEventListener("change", function () {
       audioPrefs.from = parseInt(fromInput.value, 10) || 1;
@@ -3349,9 +3357,14 @@
     // keep the audio panel's range fields pointing at what's open — they used to sync only
     // on panel-open, so an already-open panel went stale after navigation and ▶ played the
     // previous surah's range. Suppressed while a ▶ start is pending its page navigation.
-    if (!rangeStartPending &&
-      document.getElementById("audioBar").classList.contains("open") && !Reciter.rangeActive()) {
-      syncRangeToReadingPosition();
+    if (suppressRangeSyncForPage === currentPage) {
+      suppressRangeSyncForPage = 0;
+    } else {
+      suppressRangeSyncForPage = 0;
+      if (!rangeStartPending &&
+        document.getElementById("audioBar").classList.contains("open") && !Reciter.rangeActive()) {
+        syncRangeToReadingPosition();
+      }
     }
   }
 
