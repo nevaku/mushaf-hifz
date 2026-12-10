@@ -1085,12 +1085,12 @@
   }
   .mushaf-line-wrap.can-scroll-left::before{
     content:"›";
-    left:-4px;
+    left:0;
     transform-origin:left center;
   }
   .mushaf-line-wrap.can-scroll-right::after{
     content:"‹";
-    right:-4px;
+    right:0;
     transform-origin:right center;
   }
   .mushaf-line{
