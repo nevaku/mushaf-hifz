@@ -2212,12 +2212,21 @@
   // fixedAyahPair lets a caller that already knows which [surah,ayah] an element belongs to
   // (the ayah-mode view — see renderAyahPageContent) skip the data-idx lookup below, which
   // only resolves against pageWordAyahCache/pageLinesCache (the mushaf-mode line layout).
-  // Long-press then release = the ayah popup as before; long-press then DRAG = select a
-  // word range for a partial-ayah stabilo (word-selection machinery below).
+  function isCurrentWordIdx(idx) {
+    if (typeof idx !== "number" || isNaN(idx)) return false;
+    if (kegiatanMode === "bacaan") {
+      var f = normalizedFocus();
+      return !!f && idx >= Math.min(f.start, f.end) && idx <= Math.max(f.start, f.end);
+    }
+    var cur = pageCursor[currentPage] || 0;
+    return cur > 0 && idx === cur - 1;
+  }
+
+  // Long-press on the CURRENT word only -> release opens the ayah popup (stabilo/bookmark/note).
+  // Drag-select across multiple words is disabled so it never conflicts with hold-1s page-curl.
   function wireLongPressAyahActions(el, fixedAyahPair) {
     var timer = null;
     var startX = 0, startY = 0;
-    var pressTarget = null;
 
     function cancel() {
       clearTimeout(timer);
@@ -2226,30 +2235,20 @@
 
     el.addEventListener("pointerdown", function (e) {
       if (e.pointerType === "mouse" && e.button !== 0) return;
+      var idxEl = el.dataset.idx !== undefined ? el : el.querySelector("[data-idx]");
+      var wordIdx = idxEl ? +idxEl.dataset.idx : NaN;
+      if (!isCurrentWordIdx(wordIdx)) return;
       startX = e.clientX;
       startY = e.clientY;
-      pressTarget = e.target;
       cancel();
       timer = setTimeout(function () {
         timer = null;
         suppressNextWordClick = true;
-        var idxEl = el.dataset.idx !== undefined ? el : el.querySelector("[data-idx]");
-        var ayahPair = fixedAyahPair || (idxEl && getPageWordAyahList(currentPage)[+idxEl.dataset.idx]);
+        var ayahPair = fixedAyahPair || getPageWordAyahList(currentPage)[wordIdx];
         if (!ayahPair) return;
-        // where the finger landed picks the selection: a word cell (arabic or its gloss —
-        // same word) starts an arabic word-range selection; a translation word starts an
-        // arti-only range over the full-ayah translation itself. Long-press without drag
-        // still opens the full-ayah popup (arab + arti together) either way.
-        var pt = pressTarget;
-        var trWord = pt && pt.closest ? pt.closest(".tr-word") : null;
-        var wordEl = (pt && pt.closest ? pt.closest(".word") : null);
-        if (!wordEl) {
-          var cell = pt && pt.closest ? pt.closest(".word-cell, .ayah-word") : null;
-          wordEl = cell ? cell.querySelector(".word") : (el.classList.contains("word") ? el : el.querySelector(".word"));
-        }
-        if (trWord) beginTrSelection(trWord, ayahPair, startX, startY);
-        else if (wordEl) beginWordSelection(wordEl, ayahPair, startX, startY);
-        else showAyahPopup(startX, startY, ayahPair[0], ayahPair[1]); // e.g. gaps — nothing to drag
+        var wordEl = el.classList.contains("word") ? el : el.querySelector(".word");
+        if (wordEl) beginWordSelection(wordEl, ayahPair, startX, startY);
+        else showAyahPopup(startX, startY, ayahPair[0], ayahPair[1]);
       }, LONG_PRESS_MS);
     });
     el.addEventListener("pointermove", function (e) {
@@ -2362,30 +2361,6 @@
     if (!wordSel) return;
     wordSel.lastX = e.clientX;
     wordSel.lastY = e.clientY;
-    if (wordSel.kind === "tr") {
-      var tw = trWordAtPoint(e.clientX, e.clientY);
-      if (tw && tw.closest(".ayah-block") === wordSel.blockEl) {
-        if (+tw.dataset.t !== wordSel.cur) {
-          wordSel.cur = +tw.dataset.t;
-          tintWordSelection();
-        }
-        wordSel.anchorX = e.clientX;
-        return;
-      }
-      // the finger left the words — extend by drag DIRECTION like the arabic fallback
-      // below, but the translation reads LTR: rightward eats words in order, leftward
-      // gives them back. One word per next-cell-width of travel.
-      var tdx = e.clientX - wordSel.anchorX;
-      if (!tdx) return;
-      var tNext = wordSel.cur + (tdx > 0 ? 1 : -1);
-      var tCell = wordSel.blockEl.querySelector('.tr-word[data-t="' + tNext + '"]');
-      if (!tCell) return;
-      if (Math.abs(tdx) < Math.max(12, tCell.getBoundingClientRect().width)) return;
-      wordSel.cur = tNext;
-      wordSel.anchorX = e.clientX; // consumed by this word
-      tintWordSelection();
-      return;
-    }
     var w = wordElAtPoint(e.clientX, e.clientY);
     if (w) {
       var pair = wordSelAyahOf(w);
@@ -2399,11 +2374,7 @@
         return;
       }
     }
-    // the finger left the selectable words — past the line's last word, in a line gap,
-    // over a margin. Keep the selection moving by drag DIRECTION instead of position:
-    // leftward eats words in reading order (which is what crosses line breaks — the
-    // continuation sits on the next line DOWN, and a vertical drag would just scroll),
-    // rightward gives words back. One word per next-cell-width of travel.
+    // the finger left the selectable words — extend by drag direction across line breaks
     var dx = e.clientX - wordSel.anchorX;
     if (!dx) return;
     var target = wordSel.curIdx + (dx < 0 ? 1 : -1);
@@ -2415,7 +2386,7 @@
     if (Math.abs(dx) < need) return;
     wordSel.curIdx = target;
     wordSel.curW = +cell.dataset.w;
-    wordSel.anchorX = e.clientX; // consumed by this word
+    wordSel.anchorX = e.clientX;
     tintWordSelection();
   }
 
@@ -3582,9 +3553,9 @@
     }
 
     function detachDocListeners() {
-      document.removeEventListener("pointermove", onPointerMove);
-      document.removeEventListener("pointerup", onPointerUp);
-      document.removeEventListener("pointercancel", onPointerCancel);
+      document.removeEventListener("pointermove", onMouseMove);
+      document.removeEventListener("pointerup", onMouseUp);
+      document.removeEventListener("pointercancel", onMouseCancel);
     }
 
     function cancelAll() {
@@ -3682,16 +3653,7 @@
     function armPageTurn() {
       holdTimer = null;
       if (activePointerId === null || isAnimating || pageZoom > 1.001) return;
-      // If a 500ms word selection fired on this same stationary hold and hasn't been dragged,
-      // hand the gesture cleanly over to page-turn mode; if the user already dragged a word
-      // range, leave stabilo selection alone.
-      if (wordSel) {
-        var movedSel = wordSel.kind === "tr"
-          ? wordSel.cur !== wordSel.origin
-          : wordSel.curIdx !== wordSel.originIdx;
-        if (movedSel) { cancelAll(); return; }
-        abortWordSelectionSilently();
-      }
+      if (wordSel) abortWordSelectionSilently();
       armed = true;
       dragOriginX = lastX;
       curPageW = (mushafPageEl && mushafPageEl.clientWidth) || window.innerWidth;
@@ -3700,16 +3662,40 @@
       try { if (navigator.vibrate) navigator.vibrate(20); } catch (e) { /* unsupported */ }
     }
 
-    function onPointerMove(e) {
-      if (e.pointerId !== activePointerId) return;
-      lastX = e.clientX;
+    function canStartOnTarget(target) {
+      if (activePointerId !== null || isAnimating || pageZoom > 1.001) return false;
+      if (Date.now() < swipeLockedUntil) return false;
+      if (target && target.closest && target.closest("button, input, select, textarea, a, .ayah-popup, .note-sheet")) return false;
+      // The current word owns long-press + drag word selection (stabilo); don't arm page-curl on it.
+      var wordTarget = target && target.closest ? target.closest(".word[data-idx], .wgloss[data-idx], .ayah-word") : null;
+      if (wordTarget) {
+        var idxEl = wordTarget.dataset.idx !== undefined ? wordTarget : wordTarget.querySelector("[data-idx]");
+        if (idxEl && isCurrentWordIdx(+idxEl.dataset.idx)) return false;
+      }
+      var line = target && target.closest ? target.closest(".mushaf-line") : null;
+      if (line && line.scrollWidth > line.clientWidth + 1) return false;
+      return true;
+    }
+
+    function beginHold(id, x, y) {
+      activePointerId = id;
+      startX = lastX = x;
+      startY = y;
+      armed = false;
+      curling = false;
+      clearHoldTimer();
+      holdTimer = setTimeout(armPageTurn, HOLD_TO_TURN_MS);
+    }
+
+    function handleMove(x, y) {
+      lastX = x;
       if (!armed) {
-        if (Math.abs(e.clientX - startX) > HOLD_MOVE_TOLERANCE || Math.abs(e.clientY - startY) > HOLD_MOVE_TOLERANCE) {
+        if (Math.abs(x - startX) > HOLD_MOVE_TOLERANCE || Math.abs(y - startY) > HOLD_MOVE_TOLERANCE) {
           cancelAll();
         }
         return;
       }
-      var dx = e.clientX - dragOriginX;
+      var dx = x - dragOriginX;
       if (!curling && Math.abs(dx) < 4) return;
       curling = true;
       var dir = dx >= 0 ? 1 : -1;
@@ -3725,50 +3711,72 @@
       applyCurlFrame(dir, curlPx, pageW, ready, inBounds, targetPage);
     }
 
-    function onPointerUp(e) {
-      if (e.pointerId !== activePointerId) return;
+    function handleEnd() {
       if (curling) finishCurl(curReady);
       else cancelAll();
     }
 
-    function onPointerCancel(e) {
-      if (e.pointerId !== activePointerId) return;
+    function handleCancel() {
       if (curling) finishCurl(false);
       else cancelAll();
     }
 
-    el.addEventListener("pointerdown", function (e) {
-      if (e.pointerType === "mouse" && e.button !== 0) return;
-      if (activePointerId !== null || isAnimating || pageZoom > 1.001) return;
-      if (Date.now() < swipeLockedUntil) return;
-      if (e.target && e.target.closest && e.target.closest("button, input, select, textarea, a, .ayah-popup, .note-sheet")) return;
-      var line = e.target && e.target.closest ? e.target.closest(".mushaf-line") : null;
-      if (line && line.scrollWidth > line.clientWidth + 1) return;
-
-      activePointerId = e.pointerId;
-      startX = lastX = e.clientX;
-      startY = e.clientY;
-      armed = false;
-      curling = false;
-      clearHoldTimer();
-      holdTimer = setTimeout(armPageTurn, HOLD_TO_TURN_MS);
-      document.addEventListener("pointermove", onPointerMove);
-      document.addEventListener("pointerup", onPointerUp);
-      document.addEventListener("pointercancel", onPointerCancel);
-    });
-
-    // Multi-touch (pinch-zoom) immediately cancels hold/curl.
+    // Touch input (mobile/tablet): native touch events + passive:false touchmove prevent
+    // browsers from cancelling horizontal drag after the 1-second hold.
     el.addEventListener("touchstart", function (e) {
-      if (e.touches.length > 1) {
-        if (curling) finishCurl(false);
-        else cancelAll();
-      }
+      if (e.touches.length > 1) { handleCancel(); return; }
+      if (!canStartOnTarget(e.target)) return;
+      var t = e.touches[0];
+      beginHold("touch:" + t.identifier, t.clientX, t.clientY);
     }, { passive: true });
 
-    // Prevent browser scroll/back-gesture from stealing horizontal drag once armed.
     el.addEventListener("touchmove", function (e) {
+      if (typeof activePointerId !== "string") return;
+      if (e.touches.length > 1) { handleCancel(); return; }
+      var id = activePointerId.slice(6);
+      var t = null;
+      for (var i = 0; i < e.touches.length; i++) {
+        if (String(e.touches[i].identifier) === id) { t = e.touches[i]; break; }
+      }
+      if (!t) return;
       if (armed || curling) e.preventDefault();
+      handleMove(t.clientX, t.clientY);
     }, { passive: false });
+
+    el.addEventListener("touchend", function (e) {
+      if (typeof activePointerId !== "string") return;
+      var id = activePointerId.slice(6);
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        if (String(e.changedTouches[i].identifier) === id) { handleEnd(); return; }
+      }
+    });
+
+    el.addEventListener("touchcancel", function () {
+      if (typeof activePointerId === "string") handleCancel();
+    });
+
+    // Mouse input (desktop)
+    function onMouseMove(e) {
+      if (e.pointerId !== activePointerId) return;
+      handleMove(e.clientX, e.clientY);
+    }
+    function onMouseUp(e) {
+      if (e.pointerId !== activePointerId) return;
+      handleEnd();
+    }
+    function onMouseCancel(e) {
+      if (e.pointerId !== activePointerId) return;
+      handleCancel();
+    }
+
+    el.addEventListener("pointerdown", function (e) {
+      if (e.pointerType !== "mouse" || e.button !== 0) return;
+      if (!canStartOnTarget(e.target)) return;
+      beginHold(e.pointerId, e.clientX, e.clientY);
+      document.addEventListener("pointermove", onMouseMove);
+      document.addEventListener("pointerup", onMouseUp);
+      document.addEventListener("pointercancel", onMouseCancel);
+    });
   }
 
   // ---------------- keyboard: space to reveal next word, backspace to undo ----------------
