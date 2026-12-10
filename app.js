@@ -2289,11 +2289,28 @@
     return cur > 0 && idx === cur - 1;
   }
 
-  // Long-press on the CURRENT word only -> release opens the ayah popup (stabilo/bookmark/note).
-  // Drag-select across multiple words is disabled so it never conflicts with hold-1s page-curl.
+  function isCurrentAyah(ayahPair) {
+    if (!ayahPair) return false;
+    var list = getPageWordAyahList(currentPage);
+    if (!list.length) return false;
+    var activeIdx = -1;
+    if (kegiatanMode === "bacaan") {
+      var f = normalizedFocus();
+      if (f) activeIdx = Math.min(f.start, f.end);
+    } else {
+      var cur = pageCursor[currentPage] || 0;
+      if (cur > 0) activeIdx = cur - 1;
+    }
+    var activePair = activeIdx >= 0 ? list[activeIdx] : null;
+    return !!activePair && activePair[0] === ayahPair[0] && activePair[1] === ayahPair[1];
+  }
+
+  // Long-press on the CURRENT word (or the current ayah's translation in Per Ayat mode):
+  // release opens the ayah popup; drag selects a word/arti range for partial-ayah stabilo.
   function wireLongPressAyahActions(el, fixedAyahPair) {
     var timer = null;
     var startX = 0, startY = 0;
+    var pressTarget = null;
 
     function cancel() {
       clearTimeout(timer);
@@ -2302,17 +2319,29 @@
 
     el.addEventListener("pointerdown", function (e) {
       if (e.pointerType === "mouse" && e.button !== 0) return;
-      var idxEl = el.dataset.idx !== undefined ? el : el.querySelector("[data-idx]");
+      var isTrEl = el.classList.contains("ayah-translation");
+      var idxEl = isTrEl ? null : (el.dataset.idx !== undefined ? el : el.querySelector("[data-idx]"));
       var wordIdx = idxEl ? +idxEl.dataset.idx : NaN;
-      if (!isCurrentWordIdx(wordIdx)) return;
+      if (isTrEl) {
+        if (!isCurrentAyah(fixedAyahPair)) return;
+      } else if (!isCurrentWordIdx(wordIdx)) {
+        return;
+      }
       startX = e.clientX;
       startY = e.clientY;
+      pressTarget = e.target;
       cancel();
       timer = setTimeout(function () {
         timer = null;
         suppressNextWordClick = true;
         var ayahPair = fixedAyahPair || getPageWordAyahList(currentPage)[wordIdx];
         if (!ayahPair) return;
+        if (isTrEl) {
+          var trWord = pressTarget && pressTarget.closest ? pressTarget.closest(".tr-word") : null;
+          if (trWord) beginTrSelection(trWord, ayahPair, startX, startY);
+          else showAyahPopup(startX, startY, ayahPair[0], ayahPair[1]);
+          return;
+        }
         var wordEl = el.classList.contains("word") ? el : el.querySelector(".word");
         if (wordEl) beginWordSelection(wordEl, ayahPair, startX, startY);
         else showAyahPopup(startX, startY, ayahPair[0], ayahPair[1]);
@@ -2330,9 +2359,7 @@
   // ---------------- drag-to-select a word range (partial-ayah stabilo) ----------------
   // After the 500ms hold fires, finger moves extend a selection across word cells (tinted
   // .wsel) via elementFromPoint — document-level listeners because touch pointers are
-  // implicitly captured by the origin word. Scroll gestures fire pointercancel, which
-  // lands the selection into the color popup; on touch, touch-action:pan-y reserves
-  // horizontal drags for this.
+  // implicitly captured by the origin word.
   var wordSel = null; // word: { kind:"word", s, a, originIdx, originW, curIdx, curW, … } · tr: { kind:"tr", s, a, blockEl, origin, cur, … }
   // pointerup (which ends a selection) fires BEFORE its trailing touchend, so the swipe
   // handler can't rely on wordSel alone — keep blocking page turns for a short window
@@ -2390,10 +2417,16 @@
     });
   }
 
+  // Prevent native horizontal line scroll from hijacking an active stabilo drag on touchscreens.
+  function wordSelTouchMove(e) {
+    if (wordSel && e.touches.length === 1) e.preventDefault();
+  }
+
   function attachWordSelListeners() {
     document.addEventListener("pointermove", wordSelMove);
     document.addEventListener("pointerup", wordSelEnd);
     document.addEventListener("pointercancel", wordSelCancel);
+    document.addEventListener("touchmove", wordSelTouchMove, { passive: false });
   }
 
   function beginWordSelection(wordEl, ayahPair, startX, startY) {
@@ -2422,12 +2455,34 @@
     document.removeEventListener("pointermove", wordSelMove);
     document.removeEventListener("pointerup", wordSelEnd);
     document.removeEventListener("pointercancel", wordSelCancel);
+    document.removeEventListener("touchmove", wordSelTouchMove);
   }
 
   function wordSelMove(e) {
     if (!wordSel) return;
     wordSel.lastX = e.clientX;
     wordSel.lastY = e.clientY;
+    if (wordSel.kind === "tr") {
+      var tw = trWordAtPoint(e.clientX, e.clientY);
+      if (tw && tw.closest(".ayah-block") === wordSel.blockEl) {
+        if (+tw.dataset.t !== wordSel.cur) {
+          wordSel.cur = +tw.dataset.t;
+          tintWordSelection();
+        }
+        wordSel.anchorX = e.clientX;
+        return;
+      }
+      var tdx = e.clientX - wordSel.anchorX;
+      if (!tdx) return;
+      var tNext = wordSel.cur + (tdx > 0 ? 1 : -1);
+      var tCell = wordSel.blockEl.querySelector('.tr-word[data-t="' + tNext + '"]');
+      if (!tCell) return;
+      if (Math.abs(tdx) < Math.max(12, tCell.getBoundingClientRect().width)) return;
+      wordSel.cur = tNext;
+      wordSel.anchorX = e.clientX;
+      tintWordSelection();
+      return;
+    }
     var w = wordElAtPoint(e.clientX, e.clientY);
     if (w) {
       var pair = wordSelAyahOf(w);
@@ -3816,11 +3871,16 @@
       if (isAnimating || pageZoom > 1.001) return false;
       if (Date.now() < swipeLockedUntil) return false;
       if (target && target.closest && target.closest("button, input, select, textarea, a, .ayah-popup, .note-sheet")) return false;
-      // The current word owns long-press + drag word selection (stabilo); don't arm page-curl on it.
+      // The current word (and current ayah's translation) owns long-press + drag stabilo; don't arm page-curl on it.
       var wordTarget = target && target.closest ? target.closest(".word[data-idx], .wgloss[data-idx], .ayah-word") : null;
       if (wordTarget) {
         var idxEl = wordTarget.dataset.idx !== undefined ? wordTarget : wordTarget.querySelector("[data-idx]");
         if (idxEl && isCurrentWordIdx(+idxEl.dataset.idx)) return false;
+      }
+      var trTarget = target && target.closest ? target.closest(".ayah-translation") : null;
+      if (trTarget) {
+        var block = trTarget.closest(".ayah-block");
+        if (block && isCurrentAyah([+block.dataset.surah, +block.dataset.ayah])) return false;
       }
       return true;
     }

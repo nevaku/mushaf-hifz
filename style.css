@@ -1271,6 +1271,7 @@
      live on the elements themselves, not toggled mid-gesture) */
   .word, .wgloss, .aw-gloss, .ayah-word{ touch-action:pan-y; }
   .mushaf-line .word, .mushaf-line .wgloss{ touch-action:pan-x pan-y; }
+  .mushaf-line .word.focus-word{ touch-action:pan-y; }
   /* tints land on the dragged text's spans only — arabic words, or translation words */
   .word.wsel, .wgloss.wsel, .aw-gloss.wsel, .tr-word.wsel{ background:#C9A64B73; border-radius:4px; }
   /* the full-ayah translation is drag-selectable for an arti-only stabilo — same gesture
