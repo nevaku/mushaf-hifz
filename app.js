@@ -2887,42 +2887,71 @@
     document.getElementById("retryPageLoad").addEventListener("click", function () { renderPage(pageNo, true); });
   }
 
+  function prefetchPage(pageNo, mode) {
+    if (!(pageNo >= 1 && pageNo <= TOTAL_PAGES)) return;
+    if (mode === "ayah") {
+      if (!pageAyahBlocksCache[pageNo]) loadPageAyahBlocks(pageNo).catch(function () {});
+    } else {
+      if (!pageLinesCache[pageNo]) loadPageLines(pageNo).catch(function () {});
+    }
+    if (qcfFontActive() && window.QcfFont && !window.QcfFont.isLoaded(pageNo)) {
+      window.QcfFont.load(pageNo).catch(function () {});
+    }
+  }
+
   function renderPage(pageNo, skipScrollReset, skipScrollToView) {
-    if (currentPage === pageNo) {
+    if (!(pageNo >= 1 && pageNo <= TOTAL_PAGES)) return;
+    var isSamePage = currentPage === pageNo;
+    if (isSamePage) {
       // Re-rendering the page the reader is ALREADY on (a word tap, a focus/kejar step, a
       // Tajwid flip) must never yank the scroll back to the top first — the reader sees a
       // jarring "jump up, then glide down". Reset-to-top is for arriving on a NEW page (the
       // branch below); a same-page repaint keeps the scroll where it is and lets the
       // re-centre at the end of renderPageContent move it, smoothly and only if needed.
-      renderSinglePage(pageNo, true, skipScrollToView);
+      renderSinglePage(pageNo, true, skipScrollToView, false);
       return;
     }
-    renderSinglePage(pageNo, skipScrollReset, skipScrollToView);
+    renderSinglePage(pageNo, skipScrollReset, skipScrollToView, true);
   }
 
-  function renderSinglePage(pageNo, skipScrollReset, skipScrollToView) {
-    if (pageNo < 1 || pageNo > TOTAL_PAGES) return;
+  function renderSinglePage(pageNo, skipScrollReset, skipScrollToView, shouldPrefetch) {
+    if (!(pageNo >= 1 && pageNo <= TOTAL_PAGES)) return;
     currentPage = pageNo;
     var mode = viewMode;
-    qcfRenderToken++; // invalidate any in-flight page-font load from a previous render
+    var token = ++qcfRenderToken; // invalidate any in-flight page/font load from a previous render
+
+    document.getElementById("pageInput").value = pageNo;
+    document.getElementById("prevPage").disabled = pageNo <= 1;
+    document.getElementById("nextPage").disabled = pageNo >= TOTAL_PAGES;
+
+    function finishPrefetch() {
+      if (!shouldPrefetch || token !== qcfRenderToken) return;
+      prefetchPage(pageNo + 1, mode);
+      prefetchPage(pageNo - 1, mode);
+    }
 
     if (mode === "ayah") {
       var cachedBlocks = pageAyahBlocksCache[pageNo];
       if (cachedBlocks) {
-        renderWhenFontReady(pageNo, function () {
+        renderWhenFontReady(pageNo, token, function () {
           renderAyahPageContent(pageNo, cachedBlocks, skipScrollReset, skipScrollToView);
+          finishPrefetch();
         });
         return;
       }
       document.getElementById("mushafPage").innerHTML = pageLoadingHTML();
+      if (qcfFontActive() && window.QcfFont && !window.QcfFont.isLoaded(pageNo)) {
+        window.QcfFont.load(pageNo).catch(function () {});
+      }
       loadPageAyahBlocks(pageNo).then(function (blocks) {
-        if (currentPage !== pageNo || viewMode !== mode) return; // stale: navigated or switched mode before this resolved
-        renderWhenFontReady(pageNo, function () {
+        if (token !== qcfRenderToken || currentPage !== pageNo || viewMode !== mode) return;
+        renderWhenFontReady(pageNo, token, function () {
           renderAyahPageContent(pageNo, blocks, skipScrollReset, skipScrollToView);
+          finishPrefetch();
         });
       }).catch(function (err) {
         console.error(err);
-        if (currentPage !== pageNo || viewMode !== mode) return;
+        if (token !== qcfRenderToken || currentPage !== pageNo || viewMode !== mode) return;
         showPageLoadError(pageNo);
       });
       return;
@@ -2930,21 +2959,26 @@
 
     var cached = pageLinesCache[pageNo];
     if (cached) {
-      renderWhenFontReady(pageNo, function () {
+      renderWhenFontReady(pageNo, token, function () {
         renderPageContent(pageNo, cached, skipScrollReset, skipScrollToView);
+        finishPrefetch();
       });
       return;
     }
 
     document.getElementById("mushafPage").innerHTML = pageLoadingHTML();
+    if (qcfFontActive() && window.QcfFont && !window.QcfFont.isLoaded(pageNo)) {
+      window.QcfFont.load(pageNo).catch(function () {});
+    }
     loadPageLines(pageNo).then(function (lines) {
-      if (currentPage !== pageNo || viewMode !== mode) return;
-      renderWhenFontReady(pageNo, function () {
+      if (token !== qcfRenderToken || currentPage !== pageNo || viewMode !== mode) return;
+      renderWhenFontReady(pageNo, token, function () {
         renderPageContent(pageNo, lines, skipScrollReset, skipScrollToView);
+        finishPrefetch();
       });
     }).catch(function (err) {
       console.error(err);
-      if (currentPage !== pageNo || viewMode !== mode) return;
+      if (token !== qcfRenderToken || currentPage !== pageNo || viewMode !== mode) return;
       showPageLoadError(pageNo);
     });
   }
@@ -2958,8 +2992,7 @@
   var qcfPageFamily = null; // family name to paint with, or null to use Unicode text
   var qcfRenderToken = 0;    // bumps each render so a stale font load can't paint an old page
 
-  function renderWhenFontReady(pageNo, doRender) {
-    var token = qcfRenderToken;
+  function renderWhenFontReady(pageNo, token, doRender) {
     if (!qcfFontActive() || !window.QcfFont) {
       qcfPageFamily = null;
       doRender();
@@ -2973,8 +3006,9 @@
       return;
     }
     // first paint of a new page: show the loading state while its glyph font arrives, so the
-    // reader never sees Unicode text flash into glyph text.
-    document.getElementById("mushafPage").innerHTML = pageLoadingHTML();
+    // reader never sees Unicode text flash into glyph text (skip if already showing loading).
+    var container = document.getElementById("mushafPage");
+    if (!container.querySelector(".page-loading")) container.innerHTML = pageLoadingHTML();
     window.QcfFont.load(pageNo).then(function (family) {
       if (token !== qcfRenderToken || currentPage !== pageNo) return;
       qcfPageFamily = family;
@@ -3105,17 +3139,20 @@
       if (readerScroll) readerScroll.scrollTop = 0;
     }
 
-    if (!skipScrollToView) {
-      // Re-centre on the word the reader is "at". In Hafalan that's the last word the reveal
-      // cursor uncovered. In Bacaan EVERY word is revealed, so that heuristic would jump to
-      // the page's LAST word no matter which one was tapped — centre the focused word
-      // (the tap target / current focus range) instead.
+    if (!skipScrollToView && !(playingAyah && Reciter.rangeActive() && audioPrefs.autoScroll)) {
+      // Re-centre on the word the reader is "at". In Hafalan that's the last word uncovered by
+      // the reveal cursor (ignoring hint words so opening a page with cursor===0 stays at the
+      // top). In Bacaan EVERY word is revealed, so centre only on the active focus word.
       let anchor = null;
-      let focus = kegiatanMode === "bacaan" ? normalizedFocus() : null;
-      if (focus) anchor = container.querySelector('.word[data-idx="' + Math.min(focus.start, focus.end) + '"]');
-      if (!anchor) {
-        let allrev = container.querySelectorAll(".word.revealed");
-        if (allrev.length) anchor = allrev[allrev.length - 1];
+      if (kegiatanMode === "bacaan") {
+        let focus = normalizedFocus();
+        if (focus) anchor = container.querySelector('.word[data-idx="' + Math.min(focus.start, focus.end) + '"]');
+      } else if (cursor > 0) {
+        anchor = container.querySelector('.word[data-idx="' + (cursor - 1) + '"]');
+        if (!anchor) {
+          let allrev = container.querySelectorAll(".word.revealed:not(.hint)");
+          if (allrev.length) anchor = allrev[allrev.length - 1];
+        }
       }
       if (anchor) anchor.scrollIntoView({ block: "center", behavior: "smooth" });
     }
@@ -3153,6 +3190,7 @@
     var container = document.getElementById("mushafPage");
     var cursor = pageCursor[pageNo] || 0;
     var wordIndex = 0;
+    container.setAttribute("data-page", pageNo);
     // the page glyph font is the SAME one the Mushaf view uses (both modes read this page's
     // code_v2): set it and .qcf-mode here too, so the word glyphs paint in the printed style
     // while surah banners, the Basmalah, ayah badges, glosses and the translation keep their
@@ -3198,7 +3236,7 @@
           if (useQcf && pair[3]) arHtml = pair[3];
           html += '<div class="ayah-word">' +
             '<span class="word aw-ar' + (revealed ? " revealed" : "") + (isHintWord ? " hint" : "") + '" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + arHtml + '</span>' +
-            (pair[1] ? '<span class="aw-gloss" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + pair[1] + '</span>' : "") +
+            (pair[1] ? '<span class="aw-gloss" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + escapeHtml(pair[1]) + '</span>' : "") +
             '</div>';
           wordIndex += pair[0].split(" ").length;
         });
