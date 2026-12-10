@@ -3558,6 +3558,9 @@
       document.removeEventListener("pointermove", onMouseMove);
       document.removeEventListener("pointerup", onMouseUp);
       document.removeEventListener("pointercancel", onMouseCancel);
+      document.removeEventListener("touchmove", onTouchMove);
+      document.removeEventListener("touchend", onTouchEnd);
+      document.removeEventListener("touchcancel", onTouchCancel);
     }
 
     function cancelAll() {
@@ -3670,7 +3673,7 @@
     }
 
     function canStartOnTarget(target) {
-      if (activePointerId !== null || isAnimating || pageZoom > 1.001) return false;
+      if (isAnimating || pageZoom > 1.001) return false;
       if (Date.now() < swipeLockedUntil) return false;
       if (target && target.closest && target.closest("button, input, select, textarea, a, .ayah-popup, .note-sheet")) return false;
       // The current word owns long-press + drag word selection (stabilo); don't arm page-curl on it.
@@ -3679,8 +3682,6 @@
         var idxEl = wordTarget.dataset.idx !== undefined ? wordTarget : wordTarget.querySelector("[data-idx]");
         if (idxEl && isCurrentWordIdx(+idxEl.dataset.idx)) return false;
       }
-      var line = target && target.closest ? target.closest(".mushaf-line") : null;
-      if (line && line.scrollWidth > line.clientWidth + 1) return false;
       return true;
     }
 
@@ -3730,16 +3731,9 @@
       else cancelAll();
     }
 
-    // Touch input (mobile/tablet): native touch events + passive:false touchmove prevent
-    // browsers from cancelling horizontal drag after the 1-second hold.
-    el.addEventListener("touchstart", function (e) {
-      if (e.touches.length > 1) { handleCancel(); return; }
-      if (!canStartOnTarget(e.target)) return;
-      var t = e.touches[0];
-      beginHold("touch:" + t.identifier, t.clientX, t.clientY);
-    }, { passive: true });
-
-    el.addEventListener("touchmove", function (e) {
+    // Touch input (mobile/tablet): native touch events on document during active hold
+    // prevent browsers from cancelling horizontal drag or missing touchend outside el.
+    function onTouchMove(e) {
       if (typeof activePointerId !== "string") return;
       if (e.touches.length > 1) { handleCancel(); return; }
       var id = activePointerId.slice(6);
@@ -3750,19 +3744,30 @@
       if (!t) return;
       if (armed || curling) e.preventDefault();
       handleMove(t.clientX, t.clientY);
-    }, { passive: false });
+    }
 
-    el.addEventListener("touchend", function (e) {
+    function onTouchEnd(e) {
       if (typeof activePointerId !== "string") return;
       var id = activePointerId.slice(6);
       for (var i = 0; i < e.changedTouches.length; i++) {
         if (String(e.changedTouches[i].identifier) === id) { handleEnd(); return; }
       }
-    });
+    }
 
-    el.addEventListener("touchcancel", function () {
+    function onTouchCancel() {
       if (typeof activePointerId === "string") handleCancel();
-    });
+    }
+
+    el.addEventListener("touchstart", function (e) {
+      if (e.touches.length > 1) { handleCancel(); return; }
+      if (activePointerId !== null && !isAnimating) cancelAll();
+      if (!canStartOnTarget(e.target)) return;
+      var t = e.touches[0];
+      beginHold("touch:" + t.identifier, t.clientX, t.clientY);
+      document.addEventListener("touchmove", onTouchMove, { passive: false });
+      document.addEventListener("touchend", onTouchEnd);
+      document.addEventListener("touchcancel", onTouchCancel);
+    }, { passive: true });
 
     // Mouse input (desktop)
     function onMouseMove(e) {
@@ -3780,6 +3785,7 @@
 
     el.addEventListener("pointerdown", function (e) {
       if (e.pointerType !== "mouse" || e.button !== 0) return;
+      if (activePointerId !== null && !isAnimating) cancelAll();
       if (!canStartOnTarget(e.target)) return;
       beginHold(e.pointerId, e.clientX, e.clientY);
       document.addEventListener("pointermove", onMouseMove);
@@ -3788,7 +3794,7 @@
     });
 
     // Block native OS long-press text selection / context menu (~500ms buzz + touchcancel)
-    // on the mushaf reading surface so the 700ms hold-to-turn gesture completes cleanly.
+    // on the mushaf reading surface so the 400ms hold-to-turn gesture completes cleanly.
     el.addEventListener("contextmenu", function (e) { e.preventDefault(); });
     el.addEventListener("selectstart", function (e) { e.preventDefault(); });
   }
