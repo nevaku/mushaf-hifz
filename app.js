@@ -3403,10 +3403,9 @@
       return;
     }
     // .mushaf-line is RTL: firstElementChild sits on the right, lastElementChild on the left.
-    // Indicator direction matches finger drag direction: right (›) when left side overflows,
-    // left (‹) when right side overflows.
-    wrap.classList.toggle("can-scroll-left", first.getBoundingClientRect().right > lr.right + 2);
-    wrap.classList.toggle("can-scroll-right", last.getBoundingClientRect().left < lr.left - 2);
+    // Show ‹ on the left when the left edge is clipped, and › on the right when the right edge is clipped.
+    wrap.classList.toggle("can-scroll-right", first.getBoundingClientRect().right > lr.right + 2);
+    wrap.classList.toggle("can-scroll-left", last.getBoundingClientRect().left < lr.left - 2);
   }
 
   function updateAllLineScrollIndicators() {
