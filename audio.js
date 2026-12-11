@@ -138,17 +138,24 @@
     // (re)arm the boundary watchdog — 'timeupdate' alone fires only every ~250ms, letting
     // a verse end overshoot into the next verse's opening; the 60ms poll lands it tight
     function arm(){
-      a.onended = null;
       var pollIv = setInterval(function(){
         if (token !== playToken || finished){ clearInterval(pollIv); return; }
         if (a.currentTime * 1000 >= to - 40){ clearInterval(pollIv); finish(); }
       }, 60);
+      // if the last ayah's timestamp_to sits past the file's actual duration, the time
+      // threshold never triggers — 'ended' ensures playback still finishes cleanly
+      a.onended = function(){
+        if (token !== playToken) return;
+        clearInterval(pollIv);
+        finish();
+      };
       a.ontimeupdate = function(){
         if (token !== playToken) return;
         if (a.currentTime * 1000 >= to - 40){ clearInterval(pollIv); finish(); }
       };
       a.onerror = function(){
         if (token !== playToken) return;
+        clearInterval(pollIv);
         gaplessNow = null;
         if (onError) onError();
         else if (onEnd) onEnd();
@@ -201,6 +208,22 @@
       a.src = timings.url;
       a.addEventListener("loadedmetadata", function onMeta(){
         a.removeEventListener("loadedmetadata", onMeta);
+        if (token !== playToken) return;
+        // verify the gapless MP3 matches the QDC timings recording (e.g. QDC's surah 82
+        // file is a different 129.9s recording while its timings expect 111.6s, causing
+        // severe cursor desync and cutting off the last ayah). Fall back to the per-ayah
+        // CDN files, which match the QDC segment durations, while keeping timings cached
+        // for relative karaoke sync.
+        var lastVt = timings.verses[timings.verses.length - 1];
+        var expectedSec = lastVt ? lastVt.timestamp_to / 1000 : 0;
+        if (isFinite(a.duration) && a.duration > 0 && expectedSec > 0 &&
+            Math.abs(a.duration - expectedSec) > 3){
+          timings.gaplessBad = true;
+          gaplessSrc = "";
+          gaplessNow = null;
+          playUrl(ayahAudioUrl(surah, ayah), onEnd, onError);
+          return;
+        }
         begin();
       });
     } else {
@@ -226,7 +249,7 @@
       var call = ++playCallSeq;
       loadTimings(surah).then(function(t){
         if (call !== playCallSeq) return; // superseded by a newer play request
-        if (t) playGaplessAyah(surah, ayah, t, onEnd, onError);
+        if (t && !t.gaplessBad && t.verses[ayah - 1]) playGaplessAyah(surah, ayah, t, onEnd, onError);
         else playUrl(ayahAudioUrl(surah, ayah), onEnd, onError);
       });
     },
@@ -271,7 +294,7 @@
       function step(){
         if (rangeQueue !== queue) return;
         onProgress(queue.ayah, queue.mode === "range" ? queue.pass : queue.rep);
-        var vt = queue.gapless && queue.gapless.verses[queue.ayah - 1];
+        var vt = queue.gapless && !queue.gapless.gaplessBad && queue.gapless.verses[queue.ayah - 1];
         function advance(){
           if (rangeQueue !== queue) return;
           if (queue.mode === "range"){
@@ -308,6 +331,7 @@
           queue.rolled = chainNext;
         } else {
           // fallback per-file path: warm the next ayah while this one plays
+          queue.rolled = false;
           var nextIsRepeat = queue.mode !== "range" && queue.rep < queue.repeat;
           var wrap = queue.mode === "range" && queue.ayah >= queue.to && queue.pass < queue.repeat;
           if (nextIsRepeat || queue.ayah < queue.to || wrap) {

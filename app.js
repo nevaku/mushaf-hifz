@@ -990,14 +990,13 @@
     });
 
     wireKaraokeTick();
-    var state = { surah: pair[0], ayah: pair[1], page: currentPage, ordinalEndIdx: ordinalEndIdx, spansByOrdinal: spansByOrdinal, maxOrdinal: maxOrdinal, applied: applied, starts: null };
+    var state = { surah: pair[0], ayah: pair[1], page: currentPage, ordinalEndIdx: ordinalEndIdx, spansByOrdinal: spansByOrdinal, maxOrdinal: maxOrdinal, applied: applied, starts: null, verseFrom: 0 };
     karaoke = state;
     Reciter.timings(pair[0]).then(function (timings) {
       if (karaoke !== state) return; // playback moved on while fetching
       var vt = timings && timings.verses[pair[1] - 1];
       if (!vt || !vt.segments) return;
-      var g = Reciter.playingGapless();
-      var absolute = !!(g && g.surah === pair[0]);
+      state.verseFrom = vt.timestamp_from || 0;
       // the reciter sometimes breathes mid-ayah and repeats a word — the alignment data
       // then lists that word position TWICE. Reveal on its FIRST utterance and drop the
       // duplicates, otherwise every following word reveals one word early for the rest
@@ -1007,7 +1006,7 @@
       vt.segments.forEach(function (seg) {
         if (seen[seg[0]]) return;
         seen[seg[0]] = true;
-        state.starts.push(absolute ? seg[1] : seg[1] - vt.timestamp_from);
+        state.starts.push(seg[1]);
       });
     });
   }
@@ -1019,7 +1018,10 @@
     Reciter._el().addEventListener("timeupdate", function () {
       if (!karaoke || !karaoke.starts) return;
       if (karaoke.page !== currentPage) return; // user flipped the page — these data-idx values belong to another page
-      var t = this.currentTime * 1000;
+      // resolve gapless vs per-ayah dynamically so a late fallback (e.g. mismatched
+      // gapless duration detected on loadedmetadata) stays synced with the cursor
+      var g = Reciter.playingGapless();
+      var t = this.currentTime * 1000 + (g && g.surah === karaoke.surah ? 0 : karaoke.verseFrom);
       var target = 0;
       while (target < karaoke.starts.length && karaoke.starts[target] <= t) target++;
       if (target <= karaoke.applied) return;
