@@ -61,15 +61,52 @@
   // Failures are cached as null — never refetched per ayah.
   var timingsCache = Object.create(null); // surah -> {url, verses} | null
 
+  // QDC's surah 82 gapless file (129.88s, Mishary Alafasy) does not match its
+  // verse_timings JSON (111.63s, generated from EveryAyah's surah 82 set which is a
+  // different reciter). Remapping each verse's [from, to] and proportionally scaling its
+  // word segments into the actual Mishary boundaries keeps the real Mishary voice,
+  // plays ayah 19 in full, and stays synced with the karaoke cursor.
+  var SURAH_82_BOUNDS = [
+    0, 5400, 10000, 13420, 16900, 23200, 33920, 38880, 48260, 54100,
+    60680, 65800, 71160, 77760, 84420, 89840, 97680, 105860, 115240, 129880
+  ];
+
+  function remapSurahTimings(verses, bounds){
+    if (verses.length !== bounds.length - 1) return verses;
+    return verses.map(function(vt, i){
+      var oldFrom = vt.timestamp_from, oldTo = vt.timestamp_to;
+      var oldSpan = Math.max(1, oldTo - oldFrom);
+      var newFrom = bounds[i], newTo = bounds[i + 1];
+      var newSpan = newTo - newFrom;
+      var segs = Array.isArray(vt.segments) ? vt.segments.map(function(s){
+        var s1 = Math.round(newFrom + ((s[1] - oldFrom) / oldSpan) * newSpan);
+        var s2 = Math.round(newFrom + ((s[2] - oldFrom) / oldSpan) * newSpan);
+        return [s[0], Math.max(newFrom, s1), Math.min(newTo, s2)];
+      }) : vt.segments;
+      return {
+        verse_key: vt.verse_key,
+        timestamp_from: newFrom,
+        timestamp_to: newTo,
+        duration: newSpan,
+        segments: segs
+      };
+    });
+  }
+
   function loadTimings(surah){
     if (timingsCache[surah] !== undefined) return Promise.resolve(timingsCache[surah]);
     return fetch(TIMINGS_URL + surah + "&segments=true")
       .then(function(r){ return r.ok ? r.json() : null; })
       .then(function(j){
         var f = j && j.audio_files && j.audio_files[0];
-        timingsCache[surah] = (f && Array.isArray(f.verse_timings) && f.verse_timings.length)
-          ? { url: f.audio_url, verses: f.verse_timings }
+        var verses = (f && Array.isArray(f.verse_timings) && f.verse_timings.length)
+          ? f.verse_timings
           : null;
+        if (verses && surah === 82 && verses.length === 19 &&
+            verses[18].timestamp_to < 120000){
+          verses = remapSurahTimings(verses, SURAH_82_BOUNDS);
+        }
+        timingsCache[surah] = verses ? { url: f.audio_url, verses: verses } : null;
         return timingsCache[surah];
       })
       .catch(function(){ timingsCache[surah] = null; return null; });
