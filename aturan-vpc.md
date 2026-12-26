@@ -19,5 +19,5 @@ Ikuti aturan ini setiap kali menaikkan versi, melakukan commit, dan push pada re
      - Semua query `?v=<versi>` pada `manifest.json`, `fonts.css`, `style.css`, dan seluruh `<script>` aset (`surah-meta.js`, `ayah-page.js`, `quran-api.js`, `page-layout.js`, `qcf-font.js`, `audio.js`, `app.js`, `pwa.js`, `sinkron.js`).
      - (`sw.js` membaca versi secara otomatis dari `app-version`, tidak perlu diubah manual.)
   2. `README.md`:
-     - Baris `**Live**:` (query `?w=<versi>` dan teks label `mushaf-hifz <versi>`).
+     - Baris `**Live**:` merujuk ke `https://nevaku.github.io/mushaf-hifz/?w=<versi>` (bukan `1efeys1.github.io`) dengan teks label `mushaf-hifz <versi>`.
 
