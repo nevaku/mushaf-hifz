@@ -5547,13 +5547,13 @@
     }
     var prevMeta = surahNo > 1 ? SURAH_META[surahNo - 2] : null;
     var nextMeta = surahNo < TOTAL_SURAHS ? SURAH_META[surahNo] : null;
-    return '<div class="page-number">— ' + (meta ? meta[1] : ("Surah " + surahNo)) + ' · ' + toArabicDigits(totalAyahs) + ' ayat —</div>' +
+    return '<div class="page-number">— <span class="pn-ar" dir="rtl">' + (meta ? meta[1] : ("Surah " + surahNo)) + '</span> · <span dir="ltr">' + totalAyahs + ' ayat</span> —</div>' +
       '<div class="surah-footer-nav">' +
-      '<button type="button" class="surah-footer-btn" id="surahFooterPrev"' + (prevMeta ? '' : ' disabled') + '>' +
-      (prevMeta ? '‹ Surah ' + (surahNo - 1) + ': ' + escapeHtml(prevMeta[2]) : 'Surah Pertama') +
-      '</button>' +
       '<button type="button" class="surah-footer-btn" id="surahFooterNext"' + (nextMeta ? '' : ' disabled') + '>' +
-      (nextMeta ? 'Surah ' + (surahNo + 1) + ': ' + escapeHtml(nextMeta[2]) + ' ›' : 'Surah Terakhir') +
+      (nextMeta ? '‹ Surah ' + (surahNo + 1) + ': ' + escapeHtml(nextMeta[2]) : 'Surah Terakhir') +
+      '</button>' +
+      '<button type="button" class="surah-footer-btn" id="surahFooterPrev"' + (prevMeta ? '' : ' disabled') + '>' +
+      (prevMeta ? 'Surah ' + (surahNo - 1) + ': ' + escapeHtml(prevMeta[2]) + ' ›' : 'Surah Pertama') +
       '</button>' +
       '</div>';
   }

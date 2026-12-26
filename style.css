@@ -1727,6 +1727,11 @@
     color:var(--ink-soft);
     font-size:14px;
   }
+  .page-number .pn-ar{
+    font-family:'Uthman Hafs',serif;
+    font-style:normal;
+    font-size:1.25em;
+  }
 
   .surah-load-more{
     margin:22px auto 6px;
