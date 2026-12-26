@@ -816,6 +816,11 @@
     border-color:var(--gold-soft);
     color:#F1E9C8;
   }
+  #viewBySegmented button{
+    padding:8px 6px;
+    font-size:12.5px;
+    white-space:nowrap;
+  }
   .check-row{
     display:flex;
     align-items:center;
@@ -1710,6 +1715,61 @@
     font-size:14px;
   }
 
+  .surah-load-more{
+    margin:22px auto 6px;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    gap:10px;
+    padding:10px 18px;
+    border:1px solid var(--border);
+    border-radius:10px;
+    background:#F4ECD7;
+    color:var(--ink-soft);
+    font-family:'Work Sans',sans-serif;
+    font-size:13px;
+    cursor:pointer;
+    transition:background .15s ease, border-color .15s ease;
+  }
+  .surah-load-more:hover{
+    background:#EDE1C2;
+    border-color:var(--gold);
+    color:var(--ink);
+  }
+  .surah-load-more.is-loading{
+    opacity:.75;
+    cursor:default;
+  }
+  .surah-footer-nav{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:12px;
+    margin-top:18px;
+    padding-top:14px;
+    border-top:1px solid var(--border);
+  }
+  .surah-footer-btn{
+    background:transparent;
+    border:1px solid var(--border);
+    border-radius:8px;
+    padding:7px 12px;
+    font-family:'Work Sans',sans-serif;
+    font-size:12.5px;
+    color:var(--ink-soft);
+    cursor:pointer;
+    transition:background .15s ease, border-color .15s ease, color .15s ease;
+  }
+  .surah-footer-btn:hover:not(:disabled){
+    background:#EFE5CB;
+    border-color:var(--gold);
+    color:var(--ink);
+  }
+  .surah-footer-btn:disabled{
+    opacity:.35;
+    cursor:default;
+  }
+
   .page-loading{
     min-height:60vh;
     display:flex;
@@ -2513,6 +2573,8 @@
     .print-sheet,
     .wgloss,
     .aw-gloss,
+    .surah-load-more,
+    .surah-footer-nav,
     .mushaf-page::before,
     .mushaf-line-wrap.can-scroll-left::before,
     .mushaf-line-wrap.can-scroll-right::after{
