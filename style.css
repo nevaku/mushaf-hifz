@@ -567,6 +567,8 @@
     flex:1;
     min-height:0;
     overflow:auto;
+    -webkit-overflow-scrolling:touch;
+    overscroll-behavior-y:contain;
     touch-action:pan-x pan-y;
     display:flex;
     flex-direction:column;
@@ -1069,6 +1071,11 @@
     padding:46px 4px;
     overflow:hidden;
     transform-origin:top left;
+  }
+  .reader-scroll.zoomed .mushaf-page,
+  .page-curl-stage.curl-armed .mushaf-page,
+  .page-curl-stage.curling .mushaf-page,
+  .page-curl-stage.curl-animating .mushaf-page{
     will-change:transform;
   }
   .mushaf-page::before{
@@ -1090,10 +1097,14 @@
     width:100%;
     max-width:760px;
     flex-shrink:0;
-    perspective:1400px;
     user-select:none;
     -webkit-user-select:none;
     -webkit-touch-callout:none;
+  }
+  .page-curl-stage.curl-armed,
+  .page-curl-stage.curling,
+  .page-curl-stage.curl-animating{
+    perspective:1400px;
   }
   .page-curl-stage .mushaf-page,
   .page-curl-stage .mushaf-page *{
@@ -1619,6 +1630,8 @@
     margin:0 0 22px;
     padding-bottom:16px;
     border-bottom:1px solid var(--paper-edge);
+    content-visibility:auto;
+    contain-intrinsic-size:auto 180px;
   }
   .ayah-block:last-child{ border-bottom:none; }
   .ayah-words{
@@ -2715,6 +2728,7 @@
     }
     .ayah-block{
       display:block !important;
+      content-visibility:visible !important;
       margin:0 0 12px !important;
       padding-bottom:10px !important;
       break-inside:auto !important;

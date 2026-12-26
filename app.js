@@ -321,6 +321,7 @@
       if (prevBtn) prevBtn.title = "Hal. Sebelumnya";
       if (nextBtn) nextBtn.title = "Hal. Berikutnya";
     }
+    if (typeof syncPinchWheelListener === "function") syncPinchWheelListener();
   }
 
   var NAV_PANEL_MODE_KEY = "mushafHifzNavPanelMode";
@@ -396,6 +397,8 @@
   // is also the only way its rail — and the ✕ exit — can ever be reached.
   var IMMERSIVE_END_SLACK = 24; // px — "within this much of the end, or already past it"
 
+  var immersiveRailRaf = 0;
+
   function updateImmersiveRail() {
     if (!immersive) return;
     if (!readerScroll || !mushafPageEl) return;
@@ -403,6 +406,14 @@
     var pageBox = mushafPageEl.getBoundingClientRect();
     var atEnd = pageBox.bottom <= readerBox.bottom + IMMERSIVE_END_SLACK;
     document.body.classList.toggle("show-rail", atEnd);
+  }
+
+  function scheduleImmersiveRailUpdate() {
+    if (!immersive || immersiveRailRaf) return;
+    immersiveRailRaf = requestAnimationFrame(function () {
+      immersiveRailRaf = 0;
+      updateImmersiveRail();
+    });
   }
 
   function applyAyahFontScale() {
@@ -4263,7 +4274,7 @@
 
     // the rail's bottom-of-page trigger (immersive mode only — updateImmersiveRail no-ops
     // otherwise). Passive: it only reads scrollTop, never prevents the scroll.
-    readerScroll.addEventListener("scroll", updateImmersiveRail, { passive: true });
+    readerScroll.addEventListener("scroll", scheduleImmersiveRailUpdate, { passive: true });
 
     syncFixedBarOffsets();
   }
@@ -5884,6 +5895,8 @@
     return Math.sqrt(dx * dx + dy * dy);
   }
 
+  var syncPinchWheelListener = null;
+
   function wirePinchZoom(el) {
     // touch/wheel events can fire much faster than the screen can repaint — coalesce
     // bursts into at most one style update per animation frame instead of applying every
@@ -5940,19 +5953,10 @@
       }
     }
 
-    el.addEventListener("touchstart", function (e) {
-      if (isAyahStyleView()) return; // no pinch-zoom in the ayah/translation view
-      if (e.touches.length === 2) {
-        pinchStartDist = touchDistance(e.touches[0], e.touches[1]);
-        pinchStartZoom = pageZoom;
-        prevMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
-        prevMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
-        latestMidX = prevMidX;
-        latestMidY = prevMidY;
-        latestZoom = pageZoom;
-      }
-    }, { passive: true });
-    el.addEventListener("touchmove", function (e) {
+    var pinchMoveAttached = false;
+    var wheelAttached = false;
+
+    function onPinchTouchMove(e) {
       if (isAyahStyleView()) return;
       if (e.touches.length === 2 && pinchStartDist) {
         e.preventDefault();
@@ -5961,10 +5965,60 @@
         var midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
         scheduleZoom(pinchStartZoom * (dist / pinchStartDist), midX, midY);
       }
-    }, { passive: false });
+    }
+
+    function attachPinchMove() {
+      if (pinchMoveAttached) return;
+      pinchMoveAttached = true;
+      el.addEventListener("touchmove", onPinchTouchMove, { passive: false });
+    }
+
+    function detachPinchMove() {
+      if (!pinchMoveAttached) return;
+      pinchMoveAttached = false;
+      el.removeEventListener("touchmove", onPinchTouchMove);
+    }
+
+    // trackpad pinch — Chrome/Firefox/Safari all report it as a wheel event with ctrlKey set
+    function onPinchWheel(e) {
+      if (isAyahStyleView()) return;
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      prevMidX = e.clientX;
+      prevMidY = e.clientY;
+      scheduleZoom(pageZoom - e.deltaY * 0.01, e.clientX, e.clientY);
+    }
+
+    syncPinchWheelListener = function () {
+      var wantWheel = !isAyahStyleView();
+      if (wantWheel && !wheelAttached) {
+        wheelAttached = true;
+        el.addEventListener("wheel", onPinchWheel, { passive: false });
+      } else if (!wantWheel && wheelAttached) {
+        wheelAttached = false;
+        el.removeEventListener("wheel", onPinchWheel);
+        detachPinchMove();
+      }
+    };
+    syncPinchWheelListener();
+
+    el.addEventListener("touchstart", function (e) {
+      if (isAyahStyleView()) return; // no pinch-zoom in the ayah/surah view
+      if (e.touches.length === 2) {
+        pinchStartDist = touchDistance(e.touches[0], e.touches[1]);
+        pinchStartZoom = pageZoom;
+        prevMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        prevMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        latestMidX = prevMidX;
+        latestMidY = prevMidY;
+        latestZoom = pageZoom;
+        attachPinchMove();
+      }
+    }, { passive: true });
     el.addEventListener("touchend", function (e) {
       if (e.touches.length < 2) {
         pinchStartDist = null;
+        detachPinchMove();
       } else if (e.touches.length === 2) {
         pinchStartDist = touchDistance(e.touches[0], e.touches[1]);
         pinchStartZoom = pageZoom;
@@ -5974,19 +6028,11 @@
         latestMidY = prevMidY;
         latestZoom = pageZoom;
       }
-    });
+    }, { passive: true });
     el.addEventListener("touchcancel", function () {
       pinchStartDist = null;
-    });
-    // trackpad pinch — Chrome/Firefox/Safari all report it as a wheel event with ctrlKey set
-    el.addEventListener("wheel", function (e) {
-      if (isAyahStyleView()) return;
-      if (!e.ctrlKey) return;
-      e.preventDefault();
-      prevMidX = e.clientX;
-      prevMidY = e.clientY;
-      scheduleZoom(pageZoom - e.deltaY * 0.01, e.clientX, e.clientY);
-    }, { passive: false });
+      detachPinchMove();
+    }, { passive: true });
   }
 
   // ---------------- hold 400ms + drag left/right with page-curl to turn page ----------------
@@ -6035,7 +6081,8 @@
       document.removeEventListener("pointermove", onMouseMove);
       document.removeEventListener("pointerup", onMouseUp);
       document.removeEventListener("pointercancel", onMouseCancel);
-      document.removeEventListener("touchmove", onTouchMove);
+      document.removeEventListener("touchmove", onTouchMovePassive);
+      document.removeEventListener("touchmove", onTouchMoveArmed);
       document.removeEventListener("touchend", onTouchEnd);
       document.removeEventListener("touchcancel", onTouchCancel);
     }
@@ -6148,6 +6195,10 @@
       if (activePointerId === null || isAnimating || pageZoom > 1.001) return;
       if (wordSel) abortWordSelectionSilently();
       armed = true;
+      if (typeof activePointerId === "string") {
+        document.removeEventListener("touchmove", onTouchMovePassive);
+        document.addEventListener("touchmove", onTouchMoveArmed, { passive: false });
+      }
       dragOriginX = lastX;
       curPageW = (mushafPageEl && mushafPageEl.clientWidth) || window.innerWidth;
       armSuppressNextWordClick();
@@ -6230,16 +6281,26 @@
       else cancelAll();
     }
 
-    // Touch input (mobile/tablet): native touch events on document during active hold
-    // prevent browsers from cancelling horizontal drag or missing touchend outside el.
-    function onTouchMove(e) {
-      if (typeof activePointerId !== "string") return;
-      if (e.touches.length > 1) { handleCancel(); return; }
+    // Touch input (mobile/tablet): start with a PASSIVE listener so normal vertical scrolling
+    // stays on the compositor thread; only upgrade to non-passive once the 400ms hold arms.
+    function findActiveTouch(e) {
+      if (typeof activePointerId !== "string") return null;
+      if (e.touches.length > 1) { handleCancel(); return null; }
       var id = activePointerId.slice(6);
-      var t = null;
       for (var i = 0; i < e.touches.length; i++) {
-        if (String(e.touches[i].identifier) === id) { t = e.touches[i]; break; }
+        if (String(e.touches[i].identifier) === id) return e.touches[i];
       }
+      return null;
+    }
+
+    function onTouchMovePassive(e) {
+      var t = findActiveTouch(e);
+      if (!t) return;
+      handleMove(t.clientX, t.clientY);
+    }
+
+    function onTouchMoveArmed(e) {
+      var t = findActiveTouch(e);
       if (!t) return;
       if (armed || curling) e.preventDefault();
       handleMove(t.clientX, t.clientY);
@@ -6263,9 +6324,9 @@
       if (!canStartOnTarget(e.target)) return;
       var t = e.touches[0];
       beginHold("touch:" + t.identifier, t.clientX, t.clientY);
-      document.addEventListener("touchmove", onTouchMove, { passive: false });
-      document.addEventListener("touchend", onTouchEnd);
-      document.addEventListener("touchcancel", onTouchCancel);
+      document.addEventListener("touchmove", onTouchMovePassive, { passive: true });
+      document.addEventListener("touchend", onTouchEnd, { passive: true });
+      document.addEventListener("touchcancel", onTouchCancel, { passive: true });
     }, { passive: true });
 
     // Mouse input (desktop)
