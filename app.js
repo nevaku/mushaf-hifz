@@ -1361,16 +1361,29 @@
     }
     if (!raw.length) return raw;
 
-    // Fix small negative alignment shifts where QDC places seg[0] before verse timestamp_from
-    // (e.g. Surah 53 where word 1 finishes before timestamp_from and gets skipped on play).
+    // Fix negative alignment shifts where QDC places seg[0] before verse timestamp_from:
+    // - small shifts (<1.5s, e.g. Surah 53) or whole-verse shifts (>=1.5s where shifting
+    //   all segments lands the last segment inside verseTo, e.g. 7:88, 7:159, 24:47, 35:2,
+    //   57:10, 60:13, 69:18, 5:20): shift every segment forward by `shift`.
+    // - single-segment start outliers where seg[0].end is already inside the verse while
+    //   the rest of the verse aligns with verseTo (e.g. 6:93, 29:11, 58:9): clamp seg[0].start.
     if (verseFrom > 0 && raw[0].start < verseFrom) {
       var shift = verseFrom - raw[0].start;
-      if (shift > 0 && shift < 1500) {
+      var lastEnd = raw[raw.length - 1].end;
+      var firstOnlyOutlier = verseTo > verseFrom && raw[0].end > verseFrom && lastEnd + shift > verseTo + 500;
+      var wholeShifted = !firstOnlyOutlier && (shift < 1500 ||
+        (verseTo > verseFrom && lastEnd < verseTo - 1000 && lastEnd + shift <= verseTo + 1000));
+      if (wholeShifted) {
         for (var j = 0; j < raw.length; j++) {
           raw[j].start += shift;
           raw[j].end += shift;
-          if (verseTo > verseFrom && raw[j].end > verseTo) raw[j].end = verseTo;
+          if (verseTo > verseFrom) {
+            if (raw[j].start > verseTo) raw[j].start = verseTo;
+            if (raw[j].end > verseTo) raw[j].end = verseTo;
+          }
         }
+      } else if (raw[0].end > verseFrom) {
+        raw[0].start = verseFrom;
       }
     }
 

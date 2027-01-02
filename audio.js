@@ -94,16 +94,193 @@
       var oldSpan = Math.max(1, oldTo - oldFrom);
       var newFrom = bounds[i], newTo = bounds[i + 1];
       var newSpan = newTo - newFrom;
-      var segs = Array.isArray(vt.segments) ? vt.segments.map(function(s){
+      var segs = Array.isArray(vt.segments) ? vt.segments.reduce(function(acc, s){
+        if (!Array.isArray(s) || s.length < 2) return acc;
+        var e2 = s.length >= 3 ? s[2] : s[1];
         var s1 = Math.round(newFrom + ((s[1] - oldFrom) / oldSpan) * newSpan);
-        var s2 = Math.round(newFrom + ((s[2] - oldFrom) / oldSpan) * newSpan);
-        return [s[0], Math.max(newFrom, s1), Math.min(newTo, s2)];
-      }) : vt.segments;
+        var s2 = Math.round(newFrom + ((e2 - oldFrom) / oldSpan) * newSpan);
+        s1 = Math.max(newFrom, Math.min(newTo, s1));
+        s2 = Math.max(s1, Math.min(newTo, s2));
+        acc.push([s[0], s1, s2]);
+        return acc;
+      }, []) : vt.segments;
       return {
         verse_key: vt.verse_key,
         timestamp_from: newFrom,
         timestamp_to: newTo,
         duration: newSpan,
+        segments: segs
+      };
+    });
+  }
+
+  // QDC's surah 14 (Ibrahim) has a corrupt 131ms duration on 14:17 (actual ~26.2s),
+  // cumulative segment drift up to +1.9s across 14:7..14:40, and a 2.86s end overshoot
+  // on 14:52. Remapping each ayah's own segment span into the measured 14.mp3 boundaries
+  // restores full playback of 14:17 and exact karaoke sync across all 52 ayahs.
+  var SURAH_14_BOUNDS = [
+    0, 21580, 35320, 56030, 79190, 106820, 143290, 158800, 176280, 229790,
+    276190, 321200, 345750, 370980, 384180, 391180, 405290, 431480, 457250, 473610,
+    479250, 536830, 597390, 629200, 651370, 668760, 688430, 715230, 728550, 740570,
+    758500, 792170, 823370, 838110, 861180, 876340, 900260, 939340, 958480, 976110,
+    988980, 1001010, 1021730, 1034360, 1075150, 1096600, 1115460, 1130580, 1145870, 1155990,
+    1174320, 1187930, 1213574
+  ];
+
+  function remapSurah14Timings(verses){
+    if (verses.length !== SURAH_14_BOUNDS.length - 1) return verses;
+    return verses.map(function(vt, i){
+      var newFrom = SURAH_14_BOUNDS[i], newTo = SURAH_14_BOUNDS[i + 1];
+      var newSpan = newTo - newFrom;
+      var segs = vt.segments;
+      if (Array.isArray(vt.segments)){
+        var valid = [];
+        var sMin = Infinity, sMax = -Infinity;
+        for (var j = 0; j < vt.segments.length; j++){
+          var s = vt.segments[j];
+          if (!Array.isArray(s) || s.length < 2) continue;
+          var a = s[1], b = s.length >= 3 ? s[2] : s[1];
+          if (a < sMin) sMin = a;
+          if (b > sMax) sMax = b;
+          valid.push([s[0], a, b]);
+        }
+        var oldSpan = Math.max(1, sMax - sMin);
+        segs = valid.map(function(s){
+          var s1 = Math.round(newFrom + ((s[1] - sMin) / oldSpan) * newSpan);
+          var s2 = Math.round(newFrom + ((s[2] - sMin) / oldSpan) * newSpan);
+          s1 = Math.max(newFrom, Math.min(newTo, s1));
+          s2 = Math.max(s1, Math.min(newTo, s2));
+          return [s[0], s1, s2];
+        });
+      }
+      return {
+        verse_key: vt.verse_key,
+        timestamp_from: newFrom,
+        timestamp_to: newTo,
+        duration: newSpan,
+        segments: segs
+      };
+    });
+  }
+
+  // QDC's surah 60 (Al-Mumtahanah) shifts 60:12 backward by 5.57s (overlapping 60:11 and
+  // leaving a 6.07s gap before 60:13) and shifts all 60:13 word segments backward by 50.5s.
+  function remapSurah60Timings(verses){
+    if (verses.length !== 13) return verses;
+    return verses.map(function(vt, i){
+      if (i !== 11 && i !== 12) return vt;
+      var newFrom = i === 11 ? 370440 : 420800;
+      var newTo = i === 11 ? 420790 : 446460;
+      var segs = vt.segments;
+      if (Array.isArray(vt.segments)){
+        var valid = [];
+        for (var j = 0; j < vt.segments.length; j++){
+          var s = vt.segments[j];
+          if (!Array.isArray(s) || s.length < 2) continue;
+          valid.push([s[0], s[1], s.length >= 3 ? s[2] : s[1]]);
+        }
+        if (valid.length){
+          var sMin = valid[0][1], sMax = valid[valid.length - 1][2];
+          var oldSpan = Math.max(1, sMax - sMin);
+          var newSpan = newTo - newFrom;
+          var ordShift = (i === 11 && valid[0][0] === 0) ? 1 : 0;
+          segs = valid.map(function(s){
+            var s1 = Math.round(newFrom + ((s[1] - sMin) / oldSpan) * newSpan);
+            var s2 = Math.round(newFrom + ((s[2] - sMin) / oldSpan) * newSpan);
+            s1 = Math.max(newFrom, Math.min(newTo, s1));
+            s2 = Math.max(s1, Math.min(newTo, s2));
+            return [s[0] + ordShift, s1, s2];
+          });
+        }
+      }
+      return {
+        verse_key: vt.verse_key,
+        timestamp_from: newFrom,
+        timestamp_to: newTo,
+        duration: newTo - newFrom,
+        segments: segs
+      };
+    });
+  }
+
+  // QDC's surah 78 (An-Naba) gapless MP3 is a different Mishary recording (278.06s, reverb)
+  // than the EveryAyah set its verse_timings JSON describes (277.39s), causing +0.7s..+3.4s
+  // drift across ayahs 2..40 while evading the >3s total-duration check.
+  var SURAH_78_BOUNDS = [
+    0, 7640, 13260, 19220, 24200, 31060, 35360, 38680, 42580, 46860,
+    50640, 55600, 61780, 67140, 77200, 82680, 87200, 92980, 99720, 106600,
+    112060, 118800, 121580, 127750, 134640, 139800, 145080, 151400, 156680, 161940,
+    168480, 173400, 178320, 181600, 185140, 192440, 202040, 215900, 232660, 244380,
+    278060
+  ];
+
+  // QDC's surah 37 (As-Saffat) gapless MP3 trims ~26ms (1 MP3 frame) per ayah compared
+  // to its verse_timings JSON, causing cumulative drift up to -3.65s by ayah 151, while
+  // 37:152 in QDC has broken segments from EveryAyah's 19.8s 151+152 file and skips the
+  // 2.9s ibtida repeat (مِنْ إِفْكِهِمْ لَيَقُولُونَ) before وَلَدَ ٱللَّهُ, jumping drift to -0.69s
+  // at 37:153 and drifting again to -1.51s at 37:182. Shifting each ayah's verse bounds
+  // and segments to its measured onset in 37.mp3 (and supplying exact 4-word segments for
+  // 37:152) keeps both gapless and per-ayah fallback karaoke synced throughout the surah.
+  var SURAH_37_STARTS = [
+    130, 7000, 10390, 13710, 17890, 26090, 35990, 43010, 52840, 58810,
+    66710, 80970, 85770, 91450, 98040, 108900, 121260, 128380, 135240, 147070,
+    154890, 165220, 175070, 184460, 192720, 198390, 205360, 215890, 226470, 232930,
+    249430, 261030, 269790, 278880, 286480, 301600, 314740, 324090, 332870, 341040,
+    347230, 356410, 363550, 370220, 376460, 385260, 393170, 402490, 409430, 418530,
+    428490, 438980, 446560, 457790, 464730, 472870, 480340, 488910, 494170, 502150,
+    509360, 516520, 524970, 532930, 542870, 550170, 560090, 570120, 578250, 590860,
+    598980, 605050, 612950, 621890, 629360, 638070, 645430, 652070, 658000, 664720,
+    671840, 678390, 684910, 692390, 701130, 709160, 716900, 724480, 731110, 736590,
+    741640, 750610, 756670, 763540, 770610, 776330, 782570, 790970, 799610, 807620,
+    812910, 818850, 854620, 863770, 872710, 883170, 891830, 897530, 903660, 910790,
+    916160, 923040, 931570, 950670, 957560, 965670, 972100, 978590, 984680, 991010,
+    997220, 1004500, 1012540, 1018710, 1026520, 1034670, 1044120, 1051460, 1056970, 1062410,
+    1069030, 1075510, 1081990, 1088180, 1096170, 1102690, 1109050, 1117580, 1125560, 1131810,
+    1137320, 1142870, 1148450, 1157060, 1165430, 1173840, 1182980, 1190530, 1198150, 1205910,
+    1216030, 1229020, 1235870, 1241270, 1246500, 1251510, 1257560, 1265750, 1279980, 1286760,
+    1292970, 1298790, 1306650, 1312300, 1322920, 1332750, 1339090, 1345170, 1353650, 1360690,
+    1366900, 1374240, 1381290, 1388520, 1394060, 1399810, 1405990, 1416260, 1422090, 1427570,
+    1435480, 1440820
+  ];
+  var SURAH_37_151_END = 1226114;
+  var SURAH_37_182_END = 1447850;
+  var SURAH_37_152_SEGMENTS = [
+    [1, 1229020, 1229680],
+    [2, 1229680, 1230620],
+    [3, 1230620, 1232400],
+    [4, 1232400, 1235870]
+  ];
+
+  function remapSurah37Timings(verses){
+    if (verses.length !== SURAH_37_STARTS.length) return verses;
+    return verses.map(function(vt, i){
+      var oldFrom = vt.timestamp_from;
+      var newFrom = SURAH_37_STARTS[i];
+      var newTo = i === 150 ? SURAH_37_151_END : (i === 181 ? SURAH_37_182_END : SURAH_37_STARTS[i + 1]);
+      var segs;
+      if (i === 151){
+        segs = SURAH_37_152_SEGMENTS.map(function(s){ return [s[0], s[1], s[2]]; });
+      } else if (Array.isArray(vt.segments)){
+        var delta = newFrom - oldFrom;
+        segs = [];
+        for (var j = 0; j < vt.segments.length; j++){
+          var s = vt.segments[j];
+          if (!Array.isArray(s) || s.length < 2) continue;
+          var s1 = Math.round(s[1] + delta);
+          var s2 = Math.round((s.length >= 3 ? s[2] : s[1]) + delta);
+          if (s1 > newTo) s1 = newTo;
+          if (s2 > newTo) s2 = newTo;
+          if (s2 < s1) s2 = s1;
+          segs.push([s[0], s1, s2]);
+        }
+      } else {
+        segs = vt.segments;
+      }
+      return {
+        verse_key: vt.verse_key,
+        timestamp_from: newFrom,
+        timestamp_to: newTo,
+        duration: newTo - newFrom,
         segments: segs
       };
     });
@@ -145,7 +322,20 @@
       var verses = (f && Array.isArray(f.verse_timings) && f.verse_timings.length)
         ? f.verse_timings
         : null;
-      if (verses && surah === 82 && verses.length === 19 &&
+      if (verses && surah === 14 && verses.length === 52 &&
+          ((verses[16].timestamp_to - verses[16].timestamp_from) < 5000 ||
+           verses[51].timestamp_to > 1215000)){
+        verses = remapSurah14Timings(verses);
+      } else if (verses && surah === 37 && verses.length === 182 &&
+          verses[150].timestamp_from > 1218000){
+        verses = remapSurah37Timings(verses);
+      } else if (verses && surah === 60 && verses.length === 13 &&
+          verses[11].timestamp_from < verses[10].timestamp_to - 1000){
+        verses = remapSurah60Timings(verses);
+      } else if (verses && surah === 78 && verses.length === 40 &&
+          verses[9].timestamp_from < 45500){
+        verses = remapSurahTimings(verses, SURAH_78_BOUNDS);
+      } else if (verses && surah === 82 && verses.length === 19 &&
           verses[18].timestamp_to < 120000){
         verses = remapSurahTimings(verses, SURAH_82_BOUNDS);
       }
